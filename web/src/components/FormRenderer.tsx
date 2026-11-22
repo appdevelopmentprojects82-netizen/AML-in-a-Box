@@ -1,0 +1,231 @@
+import { useEffect, useState } from 'react';
+import type { FieldDef, SectionDef, TemplateDefinition } from '../api';
+import { countryName } from '../api';
+
+export type Answers = Record<string, any>;
+export type ErrorMap = Record<string, string>;
+interface DocRef { id: string; fileName: string }
+
+interface Props {
+  definition: TemplateDefinition;
+  answers: Answers;
+  onChange?: (next: Answers) => void;
+  readOnly?: boolean;
+  errors?: ErrorMap;
+  countries: string[];
+  documents?: DocRef[];
+}
+
+// randomUUID needs a secure context (https or localhost); fall back for plain-http LAN use.
+const newItemId = () =>
+  typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `i${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+const isEmpty = (v: unknown) => v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const pad = (n: number) => String(n).padStart(2, '0');
+const amountText = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const dateText = (iso: string) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return y && m && d ? `${d} ${MONTHS[m - 1]} ${y}` : iso;
+};
+
+/**
+ * Day / month / year lists instead of the browser's calendar, so any past year is one scroll away.
+ * With `noFuture`, years stop at the current year and later months and days are not offered.
+ */
+export function DateInput({ value, set, noFuture }: { value: string; set: (v: string) => void; noFuture: boolean }) {
+  const parse = (v: string) => { const p = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v ?? ''); return p ? { y: +p[1], m: +p[2], d: +p[3] } : { y: 0, m: 0, d: 0 }; };
+  const [part, setPart] = useState(parse(value));
+  // Follow changes made elsewhere (loading a record, clearing the form) without losing a half-chosen date.
+  useEffect(() => { if (value) setPart(parse(value)); else setPart((p) => (p.y && p.m && p.d ? { y: 0, m: 0, d: 0 } : p)); }, [value]);
+
+  const now = new Date();
+  const [ty, tm, td] = [now.getFullYear(), now.getMonth() + 1, now.getDate()];
+  const lastYear = noFuture ? ty : ty + 30;
+  const years = Array.from({ length: lastYear - 1900 + 1 }, (_, i) => lastYear - i);
+  const maxMonth = noFuture && part.y === ty ? tm : 12;
+  const daysInMonth = part.m ? new Date(part.y || 2000, part.m, 0).getDate() : 31;
+  const maxDay = noFuture && part.y === ty && part.m === tm ? Math.min(td, daysInMonth) : daysInMonth;
+
+  const update = (next: { y: number; m: number; d: number }) => {
+    // Keep the choice valid when the year or month changes (e.g. 31 -> 30, or a month that is now in the future).
+    if (noFuture && next.y === ty && next.m > tm) next.m = 0;
+    const dim = next.m ? new Date(next.y || 2000, next.m, 0).getDate() : 31;
+    const cap = noFuture && next.y === ty && next.m === tm ? Math.min(td, dim) : dim;
+    if (next.d > cap) next.d = 0;
+    setPart(next);
+    set(next.y && next.m && next.d ? `${next.y}-${pad(next.m)}-${pad(next.d)}` : '');
+  };
+  return (
+    <div className="datepick">
+      <select aria-label="Day" value={part.d || ''} onChange={(e) => update({ ...part, d: Number(e.target.value) })}>
+        <option value="">Day</option>
+        {Array.from({ length: maxDay }, (_, i) => i + 1).map((d) => <option key={d} value={d}>{d}</option>)}
+      </select>
+      <select aria-label="Month" value={part.m || ''} onChange={(e) => update({ ...part, m: Number(e.target.value) })}>
+        <option value="">Month</option>
+        {MONTHS.slice(0, maxMonth).map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+      </select>
+      <select aria-label="Year" value={part.y || ''} onChange={(e) => update({ ...part, y: Number(e.target.value) })}>
+        <option value="">Year</option>
+        {years.map((y) => <option key={y} value={y}>{y}</option>)}
+      </select>
+    </div>
+  );
+}
+
+/** Money amount: commas appear while typing; two decimals are filled in when the field is left. */
+function AmountInput({ value, set }: { value: number | null | undefined; set: (v: number | null) => void }) {
+  const [text, setText] = useState(typeof value === 'number' ? amountText(value) : '');
+  const [focused, setFocused] = useState(false);
+  useEffect(() => { if (!focused) setText(typeof value === 'number' ? amountText(value) : ''); }, [value, focused]);
+  const onChange = (raw: string) => {
+    let s = raw.replace(/[^\d.]/g, '');
+    const dot = s.indexOf('.');
+    if (dot !== -1) s = s.slice(0, dot + 1) + s.slice(dot + 1).replace(/\./g, '').slice(0, 2);
+    const [whole, frac] = s.split('.');
+    const grouped = whole.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    setText(frac !== undefined ? `${grouped || '0'}.${frac}` : grouped);
+    set(s === '' || s === '.' ? null : Number(s));
+  };
+  return <input type="text" inputMode="decimal" placeholder="0.00" value={text} style={{ textAlign: 'right' }}
+    onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onChange={(e) => onChange(e.target.value)} />;
+}
+
+function display(f: FieldDef, v: any, docs: DocRef[]): string {
+  if (isEmpty(v)) return '—';
+  switch (f.type) {
+    case 'date': return dateText(String(v));
+    case 'number': return f.format === 'amount' && typeof v === 'number' ? amountText(v) : String(v);
+    case 'yesno': return v ? 'Yes' : 'No';
+    case 'select': return f.options?.find((o) => o.value === v)?.label ?? String(v);
+    case 'multiselect': return (v as string[]).map((x) => f.options?.find((o) => o.value === x)?.label ?? x).join(', ');
+    case 'country': return countryName(v);
+    case 'document': return docs.find((d) => d.id === v)?.fileName ?? 'Attached document';
+    default: return String(v);
+  }
+}
+
+function Input({ f, value, set, countries, docs }: { f: FieldDef; value: any; set: (v: any) => void; countries: string[]; docs: DocRef[] }) {
+  switch (f.type) {
+    case 'longtext': return <textarea value={value ?? ''} maxLength={f.maxLength ?? 5000} onChange={(e) => set(e.target.value)} />;
+    case 'number':
+      if (f.format === 'amount') return <AmountInput value={value} set={set} />;
+      return <input type="number" step="any" value={value ?? ''} onChange={(e) => set(e.target.value === '' ? null : Number(e.target.value))} />;
+    case 'date': return <DateInput value={value ?? ''} set={set} noFuture={!!f.noFuture} />;
+    case 'email': return <input type="email" value={value ?? ''} onChange={(e) => set(e.target.value)} />;
+    case 'yesno':
+      return (
+        <select value={value === true ? 'y' : value === false ? 'n' : ''} onChange={(e) => set(e.target.value === '' ? null : e.target.value === 'y')}>
+          <option value="">Select…</option><option value="y">Yes</option><option value="n">No</option>
+        </select>
+      );
+    case 'select':
+      return (
+        <select value={value ?? ''} onChange={(e) => set(e.target.value)}>
+          <option value="">Select…</option>
+          {f.options?.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+      );
+    case 'multiselect': {
+      const cur: string[] = Array.isArray(value) ? value : [];
+      return (
+        <div style={{ marginTop: 4 }}>
+          {f.options?.map((o) => (
+            <label key={o.value} className="check">
+              <input type="checkbox" checked={cur.includes(o.value)}
+                onChange={(e) => set(e.target.checked ? [...cur, o.value] : cur.filter((x) => x !== o.value))} />
+              {o.label}
+            </label>
+          ))}
+        </div>
+      );
+    }
+    case 'country':
+      return (
+        <select value={value ?? ''} onChange={(e) => set(e.target.value)}>
+          <option value="">Select…</option>
+          {[...countries].sort((a, b) => countryName(a).localeCompare(countryName(b))).map((c) => <option key={c} value={c}>{countryName(c)}</option>)}
+        </select>
+      );
+    case 'document':
+      return (
+        <select value={value ?? ''} onChange={(e) => set(e.target.value)}>
+          <option value="">{docs.length ? 'Select an attached document…' : 'Attach a document first'}</option>
+          {docs.map((d) => <option key={d.id} value={d.id}>{d.fileName}</option>)}
+        </select>
+      );
+    default: return <input type="text" value={value ?? ''} maxLength={f.maxLength ?? 500} onChange={(e) => set(e.target.value)} />;
+  }
+}
+
+/** Renders any published template definition. Nothing about the fields is hard-coded here. */
+export function FormRenderer({ definition, answers, onChange, readOnly, errors = {}, countries, documents = [] }: Props) {
+  const fieldsOf = (s: SectionDef, item: any) => s.fields.filter((f) => !f.deprecated || (readOnly && !isEmpty(item?.[f.id])));
+
+  const block = (s: SectionDef, item: any, path: string, setItem: (next: any) => void) => {
+    const fields = fieldsOf(s, item);
+    if (readOnly) {
+      return (
+        <dl className="ro">
+          {fields.map((f) => [<dt key={`${f.id}-t`}>{f.label}</dt>, <dd key={`${f.id}-d`}>{display(f, item?.[f.id], documents)}</dd>])}
+        </dl>
+      );
+    }
+    return (
+      <div className="grid2">
+        {fields.map((f) => {
+          const err = errors[`${path}.${f.id}`];
+          return (
+            <div key={f.id} className={err ? 'invalid' : ''} style={f.type === 'longtext' ? { gridColumn: '1 / -1' } : undefined}>
+              <label className="f">
+                {f.label} {f.required && <span className="req" title="Required">*</span>}
+                {f.help && <span className="help">{f.help}</span>}
+                <Input f={f} value={item?.[f.id]} set={(v) => setItem({ ...item, [f.id]: v })} countries={countries} docs={documents} />
+              </label>
+              {err && <div className="err">{err}</div>}
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
+  return (
+    <div>
+      {definition.sections.map((s) => {
+        const sectionErr = errors[s.id];
+        if (!s.repeatable) {
+          return (
+            <div className="section" key={s.id}>
+              <h3>{s.title}</h3>
+              {block(s, answers[s.id] ?? {}, s.id, (next) => onChange?.({ ...answers, [s.id]: next }))}
+            </div>
+          );
+        }
+        const items: any[] = Array.isArray(answers[s.id]) ? answers[s.id] : [];
+        const setItems = (next: any[]) => onChange?.({ ...answers, [s.id]: next });
+        return (
+          <div className="section" key={s.id}>
+            <h3>{s.title} <span className="muted small">({items.length}{s.maxItems ? ` of max ${s.maxItems}` : ''})</span></h3>
+            {sectionErr && <div className="err" style={{ marginBottom: 8 }}>{sectionErr}</div>}
+            {items.length === 0 && readOnly && <div className="muted">None recorded.</div>}
+            {items.map((item, i) => (
+              <div className="item" key={item._id ?? i}>
+                <div className="spread" style={{ marginBottom: 8 }}>
+                  <b>Entry {i + 1}</b>
+                  {!readOnly && <button className="sm" onClick={() => setItems(items.filter((_, j) => j !== i))}>Remove</button>}
+                </div>
+                {errors[`${s.id}[${i}]`] && <div className="err">{errors[`${s.id}[${i}]`]}</div>}
+                {block(s, item, `${s.id}[${i}]`, (next) => setItems(items.map((x, j) => (j === i ? next : x))))}
+              </div>
+            ))}
+            {!readOnly && items.length < (s.maxItems ?? 50) && (
+              <button onClick={() => setItems([...items, { _id: newItemId() }])}>+ Add entry</button>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

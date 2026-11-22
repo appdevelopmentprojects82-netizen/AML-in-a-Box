@@ -1,0 +1,36 @@
+{
+  "name": "aml-in-a-box",
+  "private": true,
+  "version": "0.1.0",
+  "description": "AML-in-a-Box prototype: Master Configurer + M01 CDD (synthetic data only)",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "setup": "npm install && npm --prefix web install",
+    "build": "npm --prefix web run build",
+    "start": "node --env-file-if-exists=.env server/src/main.ts",
+    "dev:web": "npm --prefix web run dev",
+    "bootstrap-master": "node server/scripts/bootstrap-master.ts",
+    "seed-demo": "node server/scripts/seed-demo.ts",
+    "reset-demo": "node server/scripts/reset-demo.ts",
+    "test": "node --test \"server/test/**/*.test.ts\"",
+    "typecheck": "tsc -p server && npm --prefix web run typecheck"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "express": "^5.3.0",
+    "fast-xml-parser": "^5.12.1",
+    "multer": "^2.5.0",
+    "pdfkit": "^0.17.2",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/multer": "^2.3.0",
+    "@types/node": "^26.6.6",
+    "@types/pdfkit": "^0.17.7",
+    "typescript": "^7.0.2"
+  }
+}

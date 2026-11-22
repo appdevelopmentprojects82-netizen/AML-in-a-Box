@@ -1,0 +1,384 @@
+/**
+ * M01 template engine: validates admin-configured form definitions and validates answers against them.
+ * Definitions are pure data. No expressions, regexes, SQL or HTML from the configurer are ever executed.
+ */
+
+export const FIELD_TYPES = ['text', 'longtext', 'number', 'date', 'select', 'multiselect', 'yesno', 'email', 'country', 'document'] as const;
+export type FieldType = (typeof FIELD_TYPES)[number];
+
+/**
+ * Roles a form field can play for the risk assessment module (M03). The Master Configurer tags the fields of a
+ * template; M03 reads the approved answers by role, so no field id is hard-coded and any firm form can be used.
+ */
+export const RISK_ROLES = ['NATIONALITY', 'SECOND_NATIONALITY', 'RESIDENCE_COUNTRY', 'INCOME_TYPE', 'SANCTIONED_FLOWS', 'PEP', 'ADVERSE_NEWS', 'CASH_USE'] as const;
+export type RiskRole = (typeof RISK_ROLES)[number];
+/** The field type each role requires. INCOME_TYPE is a select whose option values are 'salaried' and/or 'self_employed'. */
+export const RISK_ROLE_TYPE: Record<RiskRole, FieldType> = {
+  NATIONALITY: 'country', SECOND_NATIONALITY: 'country', RESIDENCE_COUNTRY: 'country', INCOME_TYPE: 'select',
+  SANCTIONED_FLOWS: 'yesno', PEP: 'yesno', ADVERSE_NEWS: 'yesno', CASH_USE: 'yesno',
+};
+export const INCOME_TYPE_VALUES = ['salaried', 'self_employed'];
+
+export interface FieldDef {
+  id: string;
+  label: string;
+  type: FieldType;
+  required: boolean;
+  help?: string;
+  options?: { value: string; label: string }[];
+  min?: number;
+  max?: number;
+  maxLength?: number;
+  showInList?: boolean;
+  deprecated?: boolean;
+  /** date fields: today or earlier only (e.g. date of birth, date of incorporation). */
+  noFuture?: boolean;
+  /** number fields: a money amount, shown with thousands separators and two decimals. */
+  format?: 'amount';
+  /** Marks the field as an input to the risk assessment (M03). At most one field per role per template. */
+  riskRole?: RiskRole;
+}
+export interface SectionDef {
+  id: string;
+  title: string;
+  repeatable: boolean;
+  minItems?: number;
+  maxItems?: number;
+  fields: FieldDef[];
+}
+export interface DocCategoryDef {
+  id: string;
+  label: string;
+  required: boolean;
+  deprecated?: boolean;
+}
+export interface TemplateDefinition {
+  sections: SectionDef[];
+  documentCategories: DocCategoryDef[];
+}
+
+export const COUNTRY_CODES = (
+  'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ ' +
+  'CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR ' +
+  'GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP ' +
+  'KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT ' +
+  'MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW ' +
+  'SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ ' +
+  'UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW'
+).split(' ');
+const COUNTRIES = new Set(COUNTRY_CODES);
+
+const ID_RE = /^[a-z][a-z0-9_]{0,49}$/;
+const OPTION_RE = /^[A-Za-z0-9_-]{1,60}$/;
+const ITEM_ID_RE = /^[A-Za-z0-9-]{1,40}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim().length >= 1 && v.trim().length <= max ? v.trim() : null);
+const optInt = (v: unknown, min: number, max: number) => (typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : null);
+
+/** Returns a cleaned copy containing only known properties, plus a list of human-readable errors. */
+export function normalizeDefinition(input: unknown): { definition: TemplateDefinition; errors: string[] } {
+  const errors: string[] = [];
+  const definition: TemplateDefinition = { sections: [], documentCategories: [] };
+  if (!isObj(input) || !Array.isArray(input.sections)) return { definition, errors: ['Definition must contain a sections list'] };
+  if (input.sections.length > 50) errors.push('At most 50 sections');
+
+  const sectionIds = new Set<string>();
+  const rolesSeen = new Set<string>();
+  for (const s of input.sections.slice(0, 50)) {
+    if (!isObj(s)) { errors.push('Invalid section'); continue; }
+    const where = `Section "${String(s.title ?? s.id ?? '?').slice(0, 60)}"`;
+    const id = typeof s.id === 'string' && ID_RE.test(s.id) ? s.id : null;
+    const title = text(s.title, 120);
+    if (!id) errors.push(`${where}: id must be lowercase letters, digits or underscores`);
+    else if (sectionIds.has(id)) errors.push(`${where}: duplicate section id "${id}"`);
+    if (!title) errors.push(`${where}: title is required (max 120 characters)`);
+    if (id) sectionIds.add(id);
+    const section: SectionDef = { id: id ?? '', title: title ?? '', repeatable: s.repeatable === true, fields: [] };
+    if (section.repeatable) {
+      if (s.minItems !== undefined && s.minItems !== null) {
+        const n = optInt(s.minItems, 0, 50);
+        if (n === null) errors.push(`${where}: minimum entries must be 0-50`); else section.minItems = n;
+      }
+      if (s.maxItems !== undefined && s.maxItems !== null) {
+        const n = optInt(s.maxItems, 1, 50);
+        if (n === null) errors.push(`${where}: maximum entries must be 1-50`); else section.maxItems = n;
+      }
+      if ((section.minItems ?? 0) > (section.maxItems ?? 50)) errors.push(`${where}: minimum entries exceeds maximum`);
+    }
+    const fields = Array.isArray(s.fields) ? s.fields : [];
+    if (fields.length === 0) errors.push(`${where}: add at least one field`);
+    if (fields.length > 100) errors.push(`${where}: at most 100 fields`);
+    const fieldIds = new Set<string>();
+    for (const f of fields.slice(0, 100)) {
+      if (!isObj(f)) { errors.push(`${where}: invalid field`); continue; }
+      const fw = `${where}, field "${String(f.label ?? f.id ?? '?').slice(0, 60)}"`;
+      const fid = typeof f.id === 'string' && ID_RE.test(f.id) ? f.id : null;
+      const label = text(f.label, 200);
+      const type = FIELD_TYPES.includes(f.type as FieldType) ? (f.type as FieldType) : null;
+      if (!fid) errors.push(`${fw}: id must be lowercase letters, digits or underscores`);
+      else if (fieldIds.has(fid)) errors.push(`${fw}: duplicate field id "${fid}"`);
+      if (!label) errors.push(`${fw}: label is required (max 200 characters)`);
+      if (!type) errors.push(`${fw}: unknown field type`);
+      if (fid) fieldIds.add(fid);
+      if (!type) continue;
+      const field: FieldDef = { id: fid ?? '', label: label ?? '', type, required: f.required === true };
+      if (f.help !== undefined && f.help !== null && f.help !== '') {
+        const help = text(f.help, 500);
+        if (!help) errors.push(`${fw}: help text max 500 characters`); else field.help = help;
+      }
+      if (f.deprecated === true) field.deprecated = true;
+      if (f.showInList === true) {
+        if (type !== 'text' || section.repeatable) errors.push(`${fw}: only text fields in non-repeatable sections can be shown in the list`);
+        else field.showInList = true;
+      }
+      if (type === 'select' || type === 'multiselect') {
+        const opts = Array.isArray(f.options) ? f.options : [];
+        if (opts.length < 1 || opts.length > 200) errors.push(`${fw}: needs 1-200 options`);
+        const seen = new Set<string>();
+        field.options = [];
+        for (const o of opts.slice(0, 200)) {
+          const value = isObj(o) && typeof o.value === 'string' && OPTION_RE.test(o.value) ? o.value : null;
+          const olabel = isObj(o) ? text(o.label, 120) : null;
+          if (!value || !olabel) { errors.push(`${fw}: each option needs a value (letters, digits, _ or -) and a label`); continue; }
+          if (seen.has(value)) { errors.push(`${fw}: duplicate option "${value}"`); continue; }
+          seen.add(value);
+          field.options.push({ value, label: olabel });
+        }
+      }
+      if (type === 'number') {
+        for (const k of ['min', 'max'] as const) {
+          if (f[k] === undefined || f[k] === null) continue;
+          if (typeof f[k] !== 'number' || !Number.isFinite(f[k])) errors.push(`${fw}: ${k} must be a number`);
+          else field[k] = f[k] as number;
+        }
+        if (field.min !== undefined && field.max !== undefined && field.min > field.max) errors.push(`${fw}: min exceeds max`);
+        if (f.format !== undefined && f.format !== null) {
+          if (f.format !== 'amount') errors.push(`${fw}: unknown number format`); else field.format = 'amount';
+        }
+      }
+      if (type === 'date' && f.noFuture === true) field.noFuture = true;
+      if (f.riskRole !== undefined && f.riskRole !== null && f.riskRole !== '') {
+        const role = f.riskRole as RiskRole;
+        if (!RISK_ROLES.includes(role)) errors.push(`${fw}: unknown risk role`);
+        else if (section.repeatable) errors.push(`${fw}: a risk role can only be set on a field of a non-repeatable section`);
+        else if (RISK_ROLE_TYPE[role] !== type) errors.push(`${fw}: risk role ${role} needs a field of type ${RISK_ROLE_TYPE[role]}`);
+        else if (role === 'INCOME_TYPE' && !(field.options ?? []).every((o) => INCOME_TYPE_VALUES.includes(o.value))) errors.push(`${fw}: the options of an income-type field must have the values salaried and/or self_employed`);
+        else if (rolesSeen.has(role)) errors.push(`${fw}: another field already has the risk role ${role}`);
+        else { field.riskRole = role; rolesSeen.add(role); }
+      }
+      if ((type === 'text' || type === 'longtext') && f.maxLength !== undefined && f.maxLength !== null) {
+        const n = optInt(f.maxLength, 1, 5000);
+        if (n === null) errors.push(`${fw}: max length must be 1-5000`); else field.maxLength = n;
+      }
+      section.fields.push(field);
+    }
+    definition.sections.push(section);
+  }
+
+  const cats = Array.isArray(input.documentCategories) ? input.documentCategories : [];
+  if (cats.length > 50) errors.push('At most 50 document categories');
+  const catIds = new Set<string>();
+  for (const c of cats.slice(0, 50)) {
+    const id = isObj(c) && typeof c.id === 'string' && ID_RE.test(c.id) ? c.id : null;
+    const label = isObj(c) ? text(c.label, 120) : null;
+    if (!id || !label) { errors.push('Each document category needs a valid id and a label'); continue; }
+    if (catIds.has(id)) { errors.push(`Duplicate document category "${id}"`); continue; }
+    catIds.add(id);
+    const cat: DocCategoryDef = { id, label, required: (c as any).required === true };
+    if ((c as any).deprecated === true) cat.deprecated = true;
+    definition.documentCategories.push(cat);
+  }
+  return { definition, errors };
+}
+
+/** A stable field id must keep its data type for ever, so historical answers stay interpretable. */
+export function compatibilityErrors(prev: TemplateDefinition, next: TemplateDefinition): string[] {
+  const errors: string[] = [];
+  for (const ps of prev.sections) {
+    const ns = next.sections.find((s) => s.id === ps.id);
+    if (!ns) continue;
+    if (ns.repeatable !== ps.repeatable) errors.push(`Section "${ps.id}": the repeatable setting cannot change once published; create a new section`);
+    for (const pf of ps.fields) {
+      const nf = ns.fields.find((f) => f.id === pf.id);
+      if (nf && nf.type !== pf.type) errors.push(`Field "${ps.id}.${pf.id}": the type cannot change once published; create a new field`);
+    }
+  }
+  return errors;
+}
+
+/** Compact structural diff for the configuration audit trail (definitions hold no personal data). */
+export function diffDefinitions(prev: TemplateDefinition | null, next: TemplateDefinition) {
+  const flat = (d: TemplateDefinition | null) => {
+    const m = new Map<string, string>();
+    for (const s of d?.sections ?? []) {
+      const { fields, ...meta } = s;
+      m.set(`section:${s.id}`, JSON.stringify(meta));
+      fields.forEach((f, i) => m.set(`field:${s.id}.${f.id}`, JSON.stringify({ ...f, order: i })));
+    }
+    for (const c of d?.documentCategories ?? []) m.set(`documentCategory:${c.id}`, JSON.stringify(c));
+    return m;
+  };
+  const a = flat(prev);
+  const b = flat(next);
+  const added = [...b.keys()].filter((k) => !a.has(k));
+  const removed = [...a.keys()].filter((k) => !b.has(k));
+  const changed = [...b.keys()].filter((k) => a.has(k) && a.get(k) !== b.get(k))
+    .map((k) => ({ item: k, previous: JSON.parse(a.get(k)!), next: JSON.parse(b.get(k)!) }));
+  return { added, removed, changed };
+}
+
+export interface AnswerError { path: string; message: string }
+export type Answers = Record<string, unknown>;
+
+const isEmpty = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
+
+function checkField(f: FieldDef, v: unknown, submit: boolean, docIds: Set<string>): { value?: unknown; error?: string } {
+  if (isEmpty(v)) return submit && f.required && !f.deprecated ? { error: 'This field is required' } : {};
+  switch (f.type) {
+    case 'text':
+    case 'longtext': {
+      if (typeof v !== 'string') return { error: 'Must be text' };
+      const max = f.maxLength ?? (f.type === 'text' ? 500 : 5000);
+      return v.length > max ? { error: `Maximum ${max} characters` } : { value: v };
+    }
+    case 'email':
+      if (typeof v !== 'string' || v.length > 254) return { error: 'Must be an e-mail address' };
+      return submit && !EMAIL_RE.test(v) ? { error: 'Not a valid e-mail address' } : { value: v };
+    case 'date':
+      if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(`${v}T00:00:00Z`))) return { error: 'Must be a date (YYYY-MM-DD)' };
+      if (new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) !== v) return { error: 'Not a real calendar date' };
+      // One day of tolerance: "today" for a user ahead of the server's UTC clock is still accepted.
+      if (f.noFuture && v > new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)) return { error: 'This date cannot be in the future' };
+      return { value: v };
+    case 'number':
+      if (typeof v !== 'number' || !Number.isFinite(v)) return { error: 'Must be a number' };
+      if (f.format === 'amount' && Math.abs(v * 100 - Math.round(v * 100)) > 1e-6) return { error: 'An amount can have at most two decimal places' };
+      if (submit && f.min !== undefined && v < f.min) return { error: `Minimum is ${f.min}` };
+      if (submit && f.max !== undefined && v > f.max) return { error: `Maximum is ${f.max}` };
+      return { value: v };
+    case 'yesno':
+      return typeof v === 'boolean' ? { value: v } : { error: 'Must be yes or no' };
+    case 'select':
+      return typeof v === 'string' && f.options!.some((o) => o.value === v) ? { value: v } : { error: 'Not an allowed option' };
+    case 'multiselect':
+      if (!Array.isArray(v) || v.some((x) => typeof x !== 'string' || !f.options!.some((o) => o.value === x))) return { error: 'Contains an option that is not allowed' };
+      return { value: [...new Set(v as string[])] };
+    case 'country':
+      return typeof v === 'string' && COUNTRIES.has(v) ? { value: v } : { error: 'Not a recognised country' };
+    case 'document':
+      return typeof v === 'string' && docIds.has(v) ? { value: v } : { error: 'Must reference a document attached to this record' };
+  }
+}
+
+/**
+ * mode 'draft': structure and data types only, so partial work can be saved.
+ * mode 'submit': additionally enforces required fields, ranges, formats, repeat counts and required documents.
+ */
+export function validateAnswers(
+  def: TemplateDefinition,
+  input: unknown,
+  mode: 'draft' | 'submit',
+  docs: { id: string; categoryId: string }[] = [],
+): { clean: Answers; errors: AnswerError[] } {
+  const errors: AnswerError[] = [];
+  const clean: Answers = {};
+  const submit = mode === 'submit';
+  const docIds = new Set(docs.map((d) => d.id));
+  if (!isObj(input)) return { clean, errors: [{ path: '', message: 'Answers must be an object' }] };
+  for (const key of Object.keys(input)) {
+    if (!def.sections.some((s) => s.id === key)) errors.push({ path: key, message: 'Unknown section' });
+  }
+
+  const checkItem = (s: SectionDef, raw: unknown, path: string): Record<string, unknown> => {
+    const out: Record<string, unknown> = {};
+    const obj = isObj(raw) ? raw : {};
+    if (raw !== undefined && !isObj(raw)) errors.push({ path, message: 'Invalid section data' });
+    for (const key of Object.keys(obj)) {
+      if (key !== '_id' && !s.fields.some((f) => f.id === key)) errors.push({ path: `${path}.${key}`, message: 'Unknown field' });
+    }
+    for (const f of s.fields) {
+      const r = checkField(f, obj[f.id], submit, docIds);
+      if (r.error) errors.push({ path: `${path}.${f.id}`, message: r.error });
+      else if (r.value !== undefined) out[f.id] = r.value;
+    }
+    return out;
+  };
+
+  for (const s of def.sections) {
+    const raw = input[s.id];
+    if (!s.repeatable) {
+      clean[s.id] = checkItem(s, raw, s.id);
+      continue;
+    }
+    const items = raw === undefined ? [] : raw;
+    if (!Array.isArray(items)) { errors.push({ path: s.id, message: 'Must be a list' }); continue; }
+    const max = s.maxItems ?? 50;
+    if (items.length > max) errors.push({ path: s.id, message: `At most ${max} entries` });
+    if (submit && items.length < (s.minItems ?? 0)) errors.push({ path: s.id, message: `At least ${s.minItems} ${s.minItems === 1 ? 'entry is' : 'entries are'} required` });
+    const seen = new Set<string>();
+    clean[s.id] = items.slice(0, max).map((item, i) => {
+      const out = checkItem(s, item, `${s.id}[${i}]`);
+      const itemId = isObj(item) && typeof item._id === 'string' && ITEM_ID_RE.test(item._id) && !seen.has(item._id) ? item._id : null;
+      if (!itemId) errors.push({ path: `${s.id}[${i}]`, message: 'Entry is missing a unique id' });
+      else seen.add(itemId);
+      return { _id: itemId, ...out };
+    });
+  }
+
+  if (submit) {
+    for (const c of def.documentCategories) {
+      if (c.required && !c.deprecated && !docs.some((d) => d.categoryId === c.id)) {
+        errors.push({ path: `documents.${c.id}`, message: `At least one "${c.label}" document is required` });
+      }
+    }
+  }
+  return { clean, errors };
+}
+
+/** Keeps only answers that still exist in the given definition (used when a revision moves to a newer template version). */
+export function pruneAnswers(def: TemplateDefinition, answers: Answers): Answers {
+  const out: Answers = {};
+  for (const s of def.sections) {
+    const keep = (item: any) => {
+      const o: Record<string, unknown> = {};
+      if (item?._id) o._id = item._id;
+      for (const f of s.fields) if (item?.[f.id] !== undefined) o[f.id] = item[f.id];
+      return o;
+    };
+    const v = answers[s.id];
+    if (s.repeatable) out[s.id] = Array.isArray(v) ? v.map(keep) : [];
+    else out[s.id] = keep(isObj(v) ? v : {});
+  }
+  return out;
+}
+
+export function displayLabel(def: TemplateDefinition, answers: Answers): string {
+  const parts: string[] = [];
+  for (const s of def.sections) {
+    if (s.repeatable) continue;
+    for (const f of s.fields) {
+      const v = (answers[s.id] as any)?.[f.id];
+      if (f.showInList && typeof v === 'string' && v.trim()) parts.push(v.trim());
+    }
+  }
+  return parts.join(' ').slice(0, 200);
+}
+
+/** Field keys (never values) whose answers differ, for the audit trail. */
+export function changedFieldKeys(def: TemplateDefinition, before: Answers, after: Answers): string[] {
+  const keys: string[] = [];
+  for (const s of def.sections) {
+    if (s.repeatable) {
+      if (JSON.stringify(before[s.id] ?? []) !== JSON.stringify(after[s.id] ?? [])) keys.push(`${s.id}[]`);
+      continue;
+    }
+    for (const f of s.fields) {
+      const a = (before[s.id] as any)?.[f.id];
+      const b = (after[s.id] as any)?.[f.id];
+      if (JSON.stringify(a ?? null) !== JSON.stringify(b ?? null)) keys.push(`${s.id}.${f.id}`);
+    }
+  }
+  return keys;
+}
