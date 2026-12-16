@@ -13,7 +13,7 @@ import type { CddReportRowV1 } from '../m01-cdd/contracts.ts';
  */
 export const SCREENING = {
   text: 'Not available (sanctions screening module M02 is not enabled for this firm)',
-  note: 'Screening final result = the latest sanctions screening of the customer name (module M02). Lists screened are shown with each result (UN Security Council Consolidated List and UAE Local Terrorist List, when loaded). "Not screened" means no screening has been run for that customer. No PEP or adverse-media screening exists.',
+  note: 'Screening final result = the latest sanctions screening of the customer name (module M02). Lists screened are shown with each result (UN Security Council, UAE Local Terrorist List, US OFAC SDN, EU consolidated and UK sanctions lists, when loaded). "Not screened" means no screening has been run for that customer. No PEP screening exists; adverse media is shown on the screening itself.',
 } as const;
 
 /**
@@ -56,7 +56,7 @@ export function screeningTexts(db: Db, orgId: string): { enabled: boolean; textF
     textFor: (id) => {
       const s = latest.get(id);
       if (!s) return 'Not screened';
-      return `${LABELS[s.status]} (screened ${s.runAt.slice(0, 10)}; ${s.listsMissing.length ? 'UN list only' : 'UN and UAE lists'})`;
+      return `${LABELS[s.status]} (screened ${s.runAt.slice(0, 10)}${s.listsMissing.length ? `; lists not available: ${s.listsMissing.join(', ')}` : '; UN, UAE, OFAC, EU and UK lists'})`;
     },
   };
 }

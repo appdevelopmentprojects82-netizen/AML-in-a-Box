@@ -9,7 +9,11 @@ import { activeRoute } from '../../platform/master.routes.ts';
 import { ensureRiskRoute } from '../../platform/routing.ts';
 import { HttpError, bad, conflict, currentUser, forbidden, int, notFound, oneOf, str, tenantOf } from '../../platform/http.ts';
 import type { AuthUser, Deps } from '../../platform/http.ts';
-import { MAX_UPLOAD_BYTES, detectFileType, isInlineViewable, safeFileName } from './documents.ts';
+import { MAX_UPLOAD_BYTES, detectFileType, docTypesOf, isInlineViewable, safeFileName } from './documents.ts';
+import { aiStatus } from '../../platform/ai.ts';
+import { READABLE, extractFile, mergeDocuments } from '../m16-docreader/extract.ts';
+import { suggestFromExtraction } from './autofill.ts';
+import path from 'node:path';
 import { changedFieldKeys, displayLabel, pruneAnswers, validateAnswers } from './template.ts';
 import type { TemplateDefinition } from './template.ts';
 import { CUSTOMER_TYPES } from './template.routes.ts';
@@ -100,7 +104,7 @@ export function cddRoutes(deps: Deps): Router {
   };
 
   const docDto = (d: any) => ({
-    id: d.id, categoryId: d.category_id, partyRef: d.party_ref, documentDate: d.document_date,
+    id: d.id, categoryId: d.category_id, docType: d.doc_type ?? null, partyRef: d.party_ref, documentDate: d.document_date,
     fileName: d.original_name, mimeType: d.mime_type, sizeBytes: d.size_bytes, sha256: d.sha256,
     storageMode: d.storage_mode, uploadedBy: d.uploader, uploadedAt: d.uploaded_at,
     available: store.isAvailable(d.storage_key, d.size_bytes), inline: isInlineViewable(d.mime_type),
@@ -330,6 +334,12 @@ export function cddRoutes(deps: Deps): Router {
     const type = detectFileType(fileName, file.buffer);
     if (!type) throw new HttpError(415, 'FILE_TYPE_NOT_ALLOWED', 'Only PDF, JPG, PNG, DOCX and XLSX files are accepted, and the content must match the extension');
     const categoryId = str(req.body?.categoryId, 'categoryId', { max: 50 });
+    const types = docTypesOf(categoryId);
+    let docType: string | null = null;
+    if (types) {
+      docType = str(req.body?.docType, 'docType', { max: 50 });
+      if (!types.some((t) => t.id === docType)) throw bad('Choose the type of document that is being uploaded');
+    }
     const partyRef = req.body?.partyRef ? str(req.body.partyRef, 'partyRef', { max: 100 }) : null;
     let documentDate: string | null = null;
     if (req.body?.documentDate) {
@@ -352,19 +362,44 @@ export function cddRoutes(deps: Deps): Router {
         key = store.put(c.org_id, file.buffer);
         const id = newId();
         const sha = crypto.createHash('sha256').update(file.buffer).digest('hex');
-        run(db, `INSERT INTO cdd_documents (id, org_id, customer_id, category_id, party_ref, document_date, original_name, mime_type, size_bytes, sha256, storage_mode, storage_key, uploaded_by, uploaded_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          id, c.org_id, c.id, categoryId, partyRef, documentDate, fileName, type.mime, file.size, sha, store.mode, key, user.id, now());
+        run(db, `INSERT INTO cdd_documents (id, org_id, customer_id, category_id, doc_type, party_ref, document_date, original_name, mime_type, size_bytes, sha256, storage_mode, storage_key, uploaded_by, uploaded_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          id, c.org_id, c.id, categoryId, docType, partyRef, documentDate, fileName, type.mime, file.size, sha, store.mode, key, user.id, now());
         run(db, 'INSERT INTO cdd_revision_documents (revision_id, document_id) VALUES (?, ?)', rev.id, id);
         run(db, 'UPDATE cdd_customers SET row_version = row_version + 1, updated_at = ? WHERE id = ?', now(), c.id);
         // No file name in the audit event (it may contain personal data).
-        cddAudit(user, 'CDD_DOCUMENT_ATTACHED', c.id, { documentId: id, revisionNo: rev.revision_no, categoryId, sizeBytes: file.size, sha256: sha, storageMode: store.mode });
+        cddAudit(user, 'CDD_DOCUMENT_ATTACHED', c.id, { documentId: id, revisionNo: rev.revision_no, categoryId, docType, sizeBytes: file.size, sha256: sha, storageMode: store.mode });
       });
     } catch (e) {
       if (key) store.remove(key);
       throw e;
     }
     res.status(201).json(detail(res, String(req.params.id)));
+  });
+
+  // Reads the identity and incorporation documents attached to the draft and suggests values for the form. Nothing is saved:
+  // the maker sees every suggestion with its confidence and keeps full control of the form.
+  r.post('/:id/autofill', async (req, res) => {
+    const user = currentUser(res);
+    const c = loadCustomer(res, String(req.params.id));
+    if (!user.roles.includes('CDD_MAKER')) throw forbidden('Only a CDD maker can fill in a record');
+    const status = aiStatus();
+    if (!status.configured) throw new HttpError(503, 'AI_NOT_CONFIGURED', status.note);
+    const rev = revisionById(c.current_revision_id);
+    if (rev.maker_id !== user.id || !['DRAFT', 'AMENDMENT_DRAFT', 'RETURNED_FOR_AMENDMENT'].includes(c.status)) throw conflict('NOT_EDITABLE', 'The record cannot be edited, so it cannot be filled in');
+    const wanted = Array.isArray(req.body?.documentIds) ? new Set(req.body.documentIds.map(String)) : null;
+    const docs = revisionDocs(rev.id).filter((d) => ['identity', 'incorporation', 'identity_document', 'trade_licence', 'constitutional_documents', 'related_party_id', 'ownership_evidence'].includes(d.category_id)
+      && (!wanted || wanted.has(d.id)) && READABLE[path.extname(d.original_name).toLowerCase()] && store.isAvailable(d.storage_key, d.size_bytes));
+    if (docs.length === 0) throw bad('Attach an identity or company document (PDF, JPG or PNG) first');
+    const extracted = [];
+    for (const d of docs.slice(0, 10)) {
+      try { extracted.push(await extractFile(d.original_name, READABLE[path.extname(d.original_name).toLowerCase()], store.readAll(d.storage_key))); }
+      catch (e: any) { extracted.push({ fileName: d.original_name, readable: false, documentType: null, fields: [], owners: [], links: [], notes: '', warnings: [`Could not be read: ${String(e?.message ?? e).slice(0, 160)}`] }); }
+    }
+    const merged = mergeDocuments(extracted.filter((x) => x.readable));
+    cddAudit(user, 'CDD_AUTOFILL_RUN', c.id, { documents: docs.length, suggestions: merged.fields.length });
+    res.json({ model: status.model, documents: extracted.map((x) => ({ fileName: x.fileName, readable: x.readable, documentType: x.documentType, warnings: x.warnings })),
+      ...suggestFromExtraction(definitionOf(rev.template_version_id), merged), warnings: merged.warnings });
   });
 
   // Removes the link from the current draft only. The file and any earlier frozen revision keep it.
@@ -445,6 +480,7 @@ export function cddRoutes(deps: Deps): Router {
     const user = currentUser(res);
     const id = String(req.params.id);
     let finalApproval: { orgId: string; customerId: string; revisionId: string } | null = null;
+    let finalRejection: { orgId: string; customerId: string; revisionId: string } | null = null;
     tx(db, () => {
       const c = loadCustomer(res, id);
       if (c.status !== 'PENDING_APPROVAL') throw conflict('NOT_PENDING', 'This record is not awaiting approval');
@@ -501,6 +537,7 @@ export function cddRoutes(deps: Deps): Router {
         } else {
           setCustomer('REJECTED');
         }
+        finalRejection = { orgId: c.org_id, customerId: c.id, revisionId: rev.id };
         outcome = 'rejected';
       }
       notify(db, c.org_id, rev.maker_id, `${c.customer_number} was ${outcome}`, `/cdd/${c.id}`);
@@ -511,6 +548,7 @@ export function cddRoutes(deps: Deps): Router {
     });
     // Announced only after the approval is committed; M01 does not know who (if anyone) listens.
     if (finalApproval) deps.events.emit('cdd.approved.v1', finalApproval);
+    if (finalRejection) deps.events.emit('cdd.rejected.v1', finalRejection);
     res.json(detail(res, id));
   };
   r.post('/:id/approve', decide('APPROVE'));

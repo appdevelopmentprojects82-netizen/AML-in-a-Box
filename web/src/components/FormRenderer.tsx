@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { FieldDef, SectionDef, TemplateDefinition } from '../api';
-import { countryName } from '../api';
+import { CURRENCIES, countryName, isShown } from '../api';
 
 export type Answers = Record<string, any>;
 export type ErrorMap = Record<string, string>;
@@ -14,10 +14,12 @@ interface Props {
   errors?: ErrorMap;
   countries: string[];
   documents?: DocRef[];
+  /** Notes about values filled in from documents, keyed "section.field": how sure the reader was and what to check. */
+  hints?: Record<string, { confidence: number; warnings: string[]; source: string; verified: boolean }>;
 }
 
 // randomUUID needs a secure context (https or localhost); fall back for plain-http LAN use.
-const newItemId = () =>
+export const newItemId = () =>
   typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `i${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 const isEmpty = (v: unknown) => v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
 
@@ -101,6 +103,7 @@ function display(f: FieldDef, v: any, docs: DocRef[]): string {
     case 'select': return f.options?.find((o) => o.value === v)?.label ?? String(v);
     case 'multiselect': return (v as string[]).map((x) => f.options?.find((o) => o.value === x)?.label ?? x).join(', ');
     case 'country': return countryName(v);
+    case 'currency': return String(v);
     case 'document': return docs.find((d) => d.id === v)?.fileName ?? 'Attached document';
     default: return String(v);
   }
@@ -141,6 +144,13 @@ function Input({ f, value, set, countries, docs }: { f: FieldDef; value: any; se
         </div>
       );
     }
+    case 'currency':
+      return (
+        <select value={value ?? ''} onChange={(e) => set(e.target.value)}>
+          <option value="">Select…</option>
+          {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
+      );
     case 'country':
       return (
         <select value={value ?? ''} onChange={(e) => set(e.target.value)}>
@@ -155,13 +165,13 @@ function Input({ f, value, set, countries, docs }: { f: FieldDef; value: any; se
           {docs.map((d) => <option key={d.id} value={d.id}>{d.fileName}</option>)}
         </select>
       );
-    default: return <input type="text" value={value ?? ''} maxLength={f.maxLength ?? 500} onChange={(e) => set(e.target.value)} />;
+    default: return <input type="text" value={value ?? ''} maxLength={f.maxLength ?? 500} onChange={(e) => set(f.dataRole === 'NATIONAL_ID_NUMBER' ? e.target.value.replace(/[\s-]/g, '') : e.target.value)} />;
   }
 }
 
 /** Renders any published template definition. Nothing about the fields is hard-coded here. */
-export function FormRenderer({ definition, answers, onChange, readOnly, errors = {}, countries, documents = [] }: Props) {
-  const fieldsOf = (s: SectionDef, item: any) => s.fields.filter((f) => !f.deprecated || (readOnly && !isEmpty(item?.[f.id])));
+export function FormRenderer({ definition, answers, onChange, readOnly, errors = {}, countries, documents = [], hints = {} }: Props) {
+  const fieldsOf = (s: SectionDef, item: any) => s.fields.filter((f) => (!f.deprecated || (readOnly && !isEmpty(item?.[f.id]))) && isShown(f, item));
 
   const block = (s: SectionDef, item: any, path: string, setItem: (next: any) => void) => {
     const fields = fieldsOf(s, item);
@@ -176,14 +186,22 @@ export function FormRenderer({ definition, answers, onChange, readOnly, errors =
       <div className="grid2">
         {fields.map((f) => {
           const err = errors[`${path}.${f.id}`];
+          const hint = hints[`${path}.${f.id}`];
           return (
-            <div key={f.id} className={err ? 'invalid' : ''} style={f.type === 'longtext' ? { gridColumn: '1 / -1' } : undefined}>
+            <div key={f.id} className={`${err ? 'invalid' : ''}${hint ? ' filled-by-ai' : ''}`} style={f.type === 'longtext' ? { gridColumn: '1 / -1' } : undefined}>
               <label className="f">
                 {f.label} {f.required && <span className="req" title="Required">*</span>}
                 {f.help && <span className="help">{f.help}</span>}
                 <Input f={f} value={item?.[f.id]} set={(v) => setItem({ ...item, [f.id]: v })} countries={countries} docs={documents} />
               </label>
               {err && <div className="err">{err}</div>}
+              {hint && (
+                <div className={`hint${hint.warnings.length || hint.confidence < 0.8 ? ' warn' : ''}`}>
+                  {hint.verified ? '✓ Confirmed by the passport check digits' : `Read from ${hint.source} (${Math.round(hint.confidence * 100)}% sure)`}
+                  {hint.warnings.map((w, i) => <div key={i}>⚠ {w}</div>)}
+                  <div className="muted">Check it against the document. You can change it.</div>
+                </div>
+              )}
             </div>
           );
         })}

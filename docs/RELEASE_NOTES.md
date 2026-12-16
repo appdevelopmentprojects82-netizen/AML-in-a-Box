@@ -1,5 +1,18 @@
 # Release notes
 
+## 0.8.0 — Premium home, Onboarding, Screening 2.0, AI reading, 360 Database, SAR/STR, Policies (owner request 16 Dec 2026)
+
+- Home screen of module tiles (3 per row) replaces the left menu; new top bar; restyled throughout.
+- CDD is now **Onboarding**: sector dropdown (Real estate, DPMS, Lawyers, Accountants) with sector questions, payment mode, currency, other source of income, mandatory Extra checks section; the old free-text checks question is gone; national IDs are digits only.
+- Documents are uploaded by category and type (Identity, Incorporation, Financial, Client visit reports, Miscellaneous).
+- **Fill from documents** (AI): reads passports, IDs, licences and ownership documents into the empty fields, with confidence, warnings, passport check-digit verification and an ownership organogram; everything stays editable.
+- **Run Screening** and **Run Risk Assessment** buttons inside the onboarding page (risk last); separate **Screening** module with PDF report.
+- Screening adds OFAC, EU and UK lists (downloaded hourly) and public-domain adverse media (AI web search).
+- Risk v2: Low / Medium / High / Restricted only; nationality, residence, payment mode, income type, currency, sanctioned-country owner rules, sanctioned banks, sanctioned Ukrainian regions. Country-risk table with CSV upload / feed URL (no IBM data included).
+- New modules: **Document Reader**, **360 Database**, **goAML SAR / STR** (Word export + customer-folder ZIP), **Policies & Procedures**.
+- Approved and rejected onboarding records are archived automatically; retention is indefinite (stored as 100 years).
+- Tests: 109 (all passing).
+
 ## 0.7.0 — Risk assessment before approval, and risk-based approval routing (owner request 22 Nov 2026)
 
 - **The rating is made from the CDD as entered, before approval.** When the maker submits a case, its answers are assessed immediately (version

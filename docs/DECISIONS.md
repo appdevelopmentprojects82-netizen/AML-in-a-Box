@@ -109,3 +109,17 @@ M01:
 Everything in specification section 12 not listed above, including: real CDD field lists and mandatory documents, SDD/EDD
 distinction, retention periods and triggers, hosting country, MFA, malware scanning, production security requirements,
 legal sign-off, and all decisions belonging to M02–M14.
+
+
+## 0.8.0 decisions (16 Dec 2026) — all are assumptions to confirm
+
+- **D-36 Four ratings.** Low, Medium, High, Restricted. The old Prohibited is shown as Restricted.
+- **D-37 Sanctioned-country uplift.** Iran, Syria and North Korea raise the rating one level because the owner called them the highest-risk. An Iranian resident in the UAE therefore rates High, not Medium.
+- **D-38 Sudan and Cuba in USD.** Could not be verified as law; implemented as a configurable owner policy (Restricted), labelled as such in the Master screen.
+- **D-39 Russia / Belarus banks.** An 11-entry starter list marked verify – money from a listed bank is Restricted. Must be checked against current OFAC/EU/UK designations.
+- **D-40 Payment mode.** Cash = Restricted (earlier owner rule); virtual asset = High (my assumption).
+- **D-41 Country risk source.** No public IBM feed exists; the table is configurable (feed URL or CSV). The starter table is FATF-based. No IBM data is shipped.
+- **D-42 AI.** Optional, via ANTHROPIC_API_KEY. Without a key AI features report NOT CONFIGURED. Amazon Bedrock is not implemented. AI output is always a suggestion a person checks.
+- **D-43 Indefinite retention** is stored as 100 years.
+- **D-44 Draft risk assessments** are previews for the maker and are not ratings in reports or the 360 view.
+- **D-45 Customer folder.** A browser cannot create a folder on disk, so SAR export of the customer folder is a ZIP that unpacks to one.

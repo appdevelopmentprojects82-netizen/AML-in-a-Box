@@ -5,6 +5,7 @@ import { normalizeName } from './matching.ts';
 import { parseUnConsolidatedList } from './un-parser.ts';
 import type { ParsedList } from './un-parser.ts';
 import { parseUaeLocalList } from './uae-parser.ts';
+import { parseEuList, parseOfacSdn, parseUkList } from './more-parsers.ts';
 
 /**
  * Official sources, both checked every hour.
@@ -25,7 +26,23 @@ export const LIST_SOURCES = {
     url: 'https://www.uaeiec.gov.ae/en-us/un-page?p=1',
     automatic: true,
   },
+  OFAC: {
+    name: 'US OFAC Specially Designated Nationals (SDN) List',
+    url: 'https://www.treasury.gov/ofac/downloads/sdn.csv',
+    automatic: true,
+  },
+  EU: {
+    name: 'EU Consolidated Financial Sanctions List',
+    url: 'https://webgate.ec.europa.eu/fsd/fsf/public/files/xmlFullSanctionsList_1_1/content?token=dG9rZW4tMjAxNw',
+    automatic: true,
+  },
+  UK: {
+    name: 'UK Sanctions List (FCDO / OFSI)',
+    url: 'https://sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.xml',
+    automatic: true,
+  },
 } as const;
+const OFAC_ALT_URL = 'https://www.treasury.gov/ofac/downloads/alt.csv';
 export type ListSource = keyof typeof LIST_SOURCES;
 
 /** Last known direct link, used only when the page cannot be read. Found on the official page on 22 Nov 2026. */
@@ -34,7 +51,7 @@ const UAE_HOST = 'www.uaeiec.gov.ae';
 
 const MAX_BYTES = 40 * 1024 * 1024;
 /** Plausibility floors: far fewer entries than a genuine list holds means a truncated or wrong file. */
-const MIN_ENTRIES: Record<ListSource, number> = { UN: 300, UAE: 100 };
+const MIN_ENTRIES: Record<ListSource, number> = { UN: 300, UAE: 100, OFAC: 5000, EU: 1500, UK: 1500 };
 
 export type Fetcher = (url: string) => Promise<{ status: number; body: Buffer }>;
 export type RefreshResult = { outcome: 'CHANGED' | 'UNCHANGED' | 'FAILED'; message: string };
@@ -59,19 +76,27 @@ function log(db: Db, source: string, startedAt: string, outcome: 'CHANGED' | 'UN
  * Stores a downloaded list as a new version only when its content changed. A failed or implausible download is
  * logged and leaves the previous version in force.
  */
-async function refreshList(db: Db, source: ListSource, fileUrl: () => Promise<string>, label: string, parse: (body: Buffer) => ParsedList, fetcher: Fetcher): Promise<RefreshResult> {
+async function refreshList(db: Db, source: ListSource, fileUrl: () => Promise<string>, label: string, parse: (body: Buffer, extra: Buffer | null) => ParsedList, fetcher: Fetcher, extraUrl: string | null = null): Promise<RefreshResult> {
   const startedAt = now();
   try {
     const url = await fileUrl();
     const { status, body } = await fetcher(url);
     if (status !== 200) throw new Error(`The ${label} site answered HTTP ${status}`);
-    const checksum = crypto.createHash('sha256').update(body).digest('hex');
+    let extra: Buffer | null = null;
+    if (extraUrl) {
+      const x = await fetcher(extraUrl);
+      if (x.status !== 200) throw new Error(`The ${label} site answered HTTP ${x.status} for the alias file`);
+      extra = x.body;
+    }
+    const sum = crypto.createHash('sha256').update(body);
+    if (extra) sum.update(extra);
+    const checksum = sum.digest('hex');
     const prev = latestVersion(db, source);
     if (prev?.checksum === checksum) {
       log(db, source, startedAt, 'UNCHANGED', prev.id, 'Content identical to the stored version');
       return { outcome: 'UNCHANGED', message: 'No change since the last version' };
     }
-    const parsed = parse(body);
+    const parsed = parse(body, extra);
     if (parsed.entries.length < MIN_ENTRIES[source]) throw new Error(`Only ${parsed.entries.length} entries found; refusing to replace the stored list`);
     const id = newId();
     tx(db, () => {
@@ -95,6 +120,13 @@ async function refreshList(db: Db, source: ListSource, fileUrl: () => Promise<st
 
 export const refreshUnList = (db: Db, fetcher: Fetcher = defaultFetch): Promise<RefreshResult> =>
   refreshList(db, 'UN', async () => LIST_SOURCES.UN.url, 'UN', (b) => parseUnConsolidatedList(b.toString('utf8')), fetcher);
+
+export const refreshOfacList = (db: Db, fetcher: Fetcher = defaultFetch): Promise<RefreshResult> =>
+  refreshList(db, 'OFAC', async () => LIST_SOURCES.OFAC.url, 'OFAC', (b, x) => parseOfacSdn(b.toString('latin1'), (x ?? Buffer.alloc(0)).toString('latin1')), fetcher, OFAC_ALT_URL);
+export const refreshEuList = (db: Db, fetcher: Fetcher = defaultFetch): Promise<RefreshResult> =>
+  refreshList(db, 'EU', async () => LIST_SOURCES.EU.url, 'EU', (b) => parseEuList(b.toString('utf8')), fetcher);
+export const refreshUkList = (db: Db, fetcher: Fetcher = defaultFetch): Promise<RefreshResult> =>
+  refreshList(db, 'UK', async () => LIST_SOURCES.UK.url, 'UK', (b) => parseUkList(b.toString('utf8')), fetcher);
 
 /**
  * Finds the "Download Excel File" link of the Local Terrorist List on the EOCN page. Only a link on the EOCN's own
@@ -126,7 +158,10 @@ export const refreshUaeList = (db: Db, fetcher: Fetcher = defaultFetch): Promise
 
 /** Refreshes every official list. One list failing never stops the other. */
 export async function refreshAllLists(db: Db, fetcher: Fetcher = defaultFetch): Promise<Record<ListSource, RefreshResult>> {
-  return { UN: await refreshUnList(db, fetcher), UAE: await refreshUaeList(db, fetcher) };
+  return {
+    UN: await refreshUnList(db, fetcher), UAE: await refreshUaeList(db, fetcher), OFAC: await refreshOfacList(db, fetcher),
+    EU: await refreshEuList(db, fetcher), UK: await refreshUkList(db, fetcher),
+  };
 }
 
 // ---- in-memory index of the active versions (names normalised once) ---------------------------

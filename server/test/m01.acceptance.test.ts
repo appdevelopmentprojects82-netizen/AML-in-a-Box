@@ -378,8 +378,8 @@ test('T16 Feature off: a firm without the M01 entitlement cannot use the CDD API
 
 test('T17 Risk disabled: with M03 not enabled, no rating, score or SDD/EDD classification exists anywhere', async () => {
   const d = await checker.client.get(`/firm/cdd/${cddId}`);
-  const keys = JSON.stringify(d.body, (k, v) => (k === 'definition' || k === 'answers' ? undefined : v)).toLowerCase();
-  for (const word of ['risk', 'score', 'rating', 'sdd', 'edd', 'sanction', 'pep']) assert.ok(!keys.includes(word), `unexpected "${word}" in CDD response`);
+  const keys = JSON.stringify(d.body, (k, v) => (k === 'definition' || k === 'answers' ? undefined : typeof v === 'string' && /^[0-9a-f-]{8,}$/i.test(v) ? '' : v)).toLowerCase();
+  for (const word of ['risk', 'score', 'rating', 'sdd', 'edd', 'sanction', 'pep']) assert.ok(!keys.includes(word), `unexpected "${word}" in CDD response: ${keys.slice(Math.max(0, keys.indexOf(word) - 60), keys.indexOf(word) + 40)}`);
   const mods = await checker.client.get('/modules');
   const m03 = mods.body.find((m: any) => m.id === 'M03');
   // M03 now exists, but it is off for this firm: its API is refused and no rating appears anywhere in CDD.
@@ -493,12 +493,12 @@ test('T19 Restart and persistence: records and files survive an application rest
   assert.equal(verifyAuditChain(app.db), null);
 });
 
-test('T20 Independent launch: everything above ran with only M01 enabled (M02, M03, M10 and M13 exist but are switched off; M04-M09, M11, M12, M14 do not exist)', async () => {
+test('T20 Independent launch: everything above ran with only M01 enabled (the other modules exist but are switched off)', async () => {
   const c = app.client();
   await c.login(checker.email, checker.password);
   const mods = (await c.get('/modules')).body;
-  assert.equal(mods.length, 14);
-  assert.deepEqual(mods.filter((m: any) => m.status === 'IMPLEMENTED').map((m: any) => m.id), ['M01', 'M02', 'M03', 'M10', 'M13']);
+  assert.equal(mods.length, 16);
+  assert.deepEqual(mods.filter((m: any) => m.status === 'IMPLEMENTED').map((m: any) => m.id), ['M01', 'M02', 'M03', 'M07', 'M09', 'M10', 'M13', 'M15', 'M16']);
   assert.deepEqual(mods.filter((m: any) => m.enabled).map((m: any) => m.id), ['M01']);
 });
 

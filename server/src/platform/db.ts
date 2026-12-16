@@ -22,10 +22,20 @@ function migrate(db: Db): void {
   const files = fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort();
   for (const f of files) {
     if (applied.has(f)) continue;
-    tx(db, () => {
-      db.exec(fs.readFileSync(path.join(MIGRATIONS_DIR, f), 'utf8'));
-      run(db, 'INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)', f, now());
-    });
+    const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, f), 'utf8');
+    // A migration that rebuilds a table other tables point to must run with foreign keys off (SQLite cannot switch
+    // them inside a transaction). Such a file says so on its first line; keys are checked and switched back on after.
+    const noFk = sql.startsWith('-- migrate:no-fk');
+    if (noFk) db.exec('PRAGMA foreign_keys = OFF');
+    try {
+      tx(db, () => {
+        db.exec(sql);
+        if (noFk && all(db, 'PRAGMA foreign_key_check').length > 0) throw new Error(`Migration ${f} left broken foreign keys`);
+        run(db, 'INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)', f, now());
+      });
+    } finally {
+      if (noFk) db.exec('PRAGMA foreign_keys = ON');
+    }
   }
   // This prototype is for synthetic data only; the marker guards the reset script.
   run(db, "INSERT OR IGNORE INTO meta (key, value) VALUES ('data_class', 'SYNTHETIC_DEMO')");

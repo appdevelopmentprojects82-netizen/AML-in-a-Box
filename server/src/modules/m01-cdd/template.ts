@@ -3,20 +3,50 @@
  * Definitions are pure data. No expressions, regexes, SQL or HTML from the configurer are ever executed.
  */
 
-export const FIELD_TYPES = ['text', 'longtext', 'number', 'date', 'select', 'multiselect', 'yesno', 'email', 'country', 'document'] as const;
+export const FIELD_TYPES = ['text', 'longtext', 'number', 'date', 'select', 'multiselect', 'yesno', 'email', 'country', 'document', 'currency'] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 
 /**
  * Roles a form field can play for the risk assessment module (M03). The Master Configurer tags the fields of a
  * template; M03 reads the approved answers by role, so no field id is hard-coded and any firm form can be used.
  */
-export const RISK_ROLES = ['NATIONALITY', 'SECOND_NATIONALITY', 'RESIDENCE_COUNTRY', 'INCOME_TYPE', 'SANCTIONED_FLOWS', 'PEP', 'ADVERSE_NEWS', 'CASH_USE'] as const;
+export const RISK_ROLES = ['NATIONALITY', 'SECOND_NATIONALITY', 'RESIDENCE_COUNTRY', 'INCOME_TYPE', 'SANCTIONED_FLOWS', 'PEP', 'ADVERSE_NEWS', 'CASH_USE',
+  'PAYMENT_MODE', 'CURRENCY', 'ORIGIN_BANK', 'ORIGIN_COUNTRY', 'SANCTIONED_REGION', 'PARTY_NATIONALITY', 'PARTY_RESIDENCE', 'PARTY_PERCENT'] as const;
+/** Roles that belong to the entries of a repeatable section (owners, directors...). All others belong to ordinary sections. */
+export const PARTY_ROLES: readonly string[] = ['PARTY_NATIONALITY', 'PARTY_RESIDENCE', 'PARTY_PERCENT'];
+export const PAYMENT_MODE_VALUES = ['cash', 'bank_transfer', 'cheque', 'card', 'virtual_asset', 'other'];
 export type RiskRole = (typeof RISK_ROLES)[number];
 /** The field type each role requires. INCOME_TYPE is a select whose option values are 'salaried' and/or 'self_employed'. */
 export const RISK_ROLE_TYPE: Record<RiskRole, FieldType> = {
   NATIONALITY: 'country', SECOND_NATIONALITY: 'country', RESIDENCE_COUNTRY: 'country', INCOME_TYPE: 'select',
   SANCTIONED_FLOWS: 'yesno', PEP: 'yesno', ADVERSE_NEWS: 'yesno', CASH_USE: 'yesno',
+  PAYMENT_MODE: 'select', CURRENCY: 'currency', ORIGIN_BANK: 'text', ORIGIN_COUNTRY: 'country', SANCTIONED_REGION: 'yesno',
+  PARTY_NATIONALITY: 'country', PARTY_RESIDENCE: 'country', PARTY_PERCENT: 'number',
 };
+
+/**
+ * What a field holds, for the parts of the system that read CDD data by meaning rather than by field id: auto-fill from
+ * uploaded documents (document reader) and the 360 Database search. A role can be used once per form.
+ */
+export const DATA_ROLES = ['FULL_NAME', 'DATE_OF_BIRTH', 'PLACE_OF_BIRTH', 'PASSPORT_NUMBER', 'PASSPORT_ISSUE_DATE', 'PASSPORT_EXPIRY_DATE',
+  'NATIONAL_ID_NUMBER', 'NATIONAL_ID_ISSUE_DATE', 'NATIONAL_ID_EXPIRY_DATE', 'COMPANY_NAME', 'LICENCE_NUMBER', 'INCORPORATION_DATE', 'BUSINESS_ACTIVITY', 'ADDRESS', 'OCCUPATION', 'PHONE', 'EMAIL', 'OWNERSHIP_STRUCTURE', 'PARTY_NAME'] as const;
+export type DataRole = (typeof DATA_ROLES)[number];
+const DATA_ROLE_TYPES: Record<DataRole, FieldType[]> = {
+  FULL_NAME: ['text'], DATE_OF_BIRTH: ['date'], PLACE_OF_BIRTH: ['text'], PASSPORT_NUMBER: ['text'], PASSPORT_ISSUE_DATE: ['date'], PASSPORT_EXPIRY_DATE: ['date'],
+  NATIONAL_ID_NUMBER: ['text'], NATIONAL_ID_ISSUE_DATE: ['date'], NATIONAL_ID_EXPIRY_DATE: ['date'], COMPANY_NAME: ['text'], LICENCE_NUMBER: ['text'], INCORPORATION_DATE: ['date'],
+  BUSINESS_ACTIVITY: ['longtext', 'text'], ADDRESS: ['longtext', 'text'], OCCUPATION: ['text'], PHONE: ['text'], EMAIL: ['email'],
+  OWNERSHIP_STRUCTURE: ['longtext'], PARTY_NAME: ['text'],
+};
+/** Business sectors a firm can be in. The form shows the questions of the chosen sector only. */
+export const SECTORS = [
+  { value: 'real_estate', label: 'Real estate' }, { value: 'dpms', label: 'Dealers in precious metals and stones (DPMS)' },
+  { value: 'lawyer', label: 'Lawyers and legal professionals' }, { value: 'accountant', label: 'Accountants and auditors' },
+];
+
+/** ISO 4217 codes offered for the currency of a dealing. */
+export const CURRENCY_CODES = ('AED USD EUR GBP SAR QAR KWD BHD OMR INR PKR EGP JOD LBP TRY CHF JPY CNY HKD SGD AUD CAD NZD ZAR RUB BYN IRR SYP KPW CUP SDG ' +
+  'AFN ALL AMD AOA ARS AZN BDT BGN BRL BWP CZK DKK ETB GEL GHS HUF IDR ILS IQD KES KGS KRW KZT LKR MAD MXN MYR NGN NOK NPR PEN PHP PLN RON RSD SEK THB TND TWD TZS UAH UGX UZS VND XAF XOF YER ZMW').split(' ');
+const CURRENCIES = new Set(CURRENCY_CODES);
 export const INCOME_TYPE_VALUES = ['salaried', 'self_employed'];
 
 export interface FieldDef {
@@ -37,6 +67,10 @@ export interface FieldDef {
   format?: 'amount';
   /** Marks the field as an input to the risk assessment (M03). At most one field per role per template. */
   riskRole?: RiskRole;
+  /** What the field holds (see DATA_ROLES). */
+  dataRole?: DataRole;
+  /** Show (and require) this field only when another field of the same section has this value. For a yes/no field use "true" or "false". */
+  showIf?: { fieldId: string; equals: string };
 }
 export interface SectionDef {
   id: string;
@@ -86,6 +120,7 @@ export function normalizeDefinition(input: unknown): { definition: TemplateDefin
 
   const sectionIds = new Set<string>();
   const rolesSeen = new Set<string>();
+  const dataRolesSeen = new Set<DataRole>();
   for (const s of input.sections.slice(0, 50)) {
     if (!isObj(s)) { errors.push('Invalid section'); continue; }
     const where = `Section "${String(s.title ?? s.id ?? '?').slice(0, 60)}"`;
@@ -162,11 +197,26 @@ export function normalizeDefinition(input: unknown): { definition: TemplateDefin
       if (f.riskRole !== undefined && f.riskRole !== null && f.riskRole !== '') {
         const role = f.riskRole as RiskRole;
         if (!RISK_ROLES.includes(role)) errors.push(`${fw}: unknown risk role`);
-        else if (section.repeatable) errors.push(`${fw}: a risk role can only be set on a field of a non-repeatable section`);
+        else if (section.repeatable !== PARTY_ROLES.includes(role)) errors.push(`${fw}: ${section.repeatable ? 'only owner roles (nationality, residence, ownership %) can be set on a repeatable section' : 'an owner role can only be set on a repeatable section'}`);
         else if (RISK_ROLE_TYPE[role] !== type) errors.push(`${fw}: risk role ${role} needs a field of type ${RISK_ROLE_TYPE[role]}`);
         else if (role === 'INCOME_TYPE' && !(field.options ?? []).every((o) => INCOME_TYPE_VALUES.includes(o.value))) errors.push(`${fw}: the options of an income-type field must have the values salaried and/or self_employed`);
-        else if (rolesSeen.has(role)) errors.push(`${fw}: another field already has the risk role ${role}`);
-        else { field.riskRole = role; rolesSeen.add(role); }
+        else if (role === 'PAYMENT_MODE' && !(field.options ?? []).every((o) => PAYMENT_MODE_VALUES.includes(o.value))) errors.push(`${fw}: the options of a payment-mode field must be from: ${PAYMENT_MODE_VALUES.join(', ')}`);
+        else if (rolesSeen.has(section.repeatable ? `${section.id}:${role}` : role)) errors.push(`${fw}: another field already has the risk role ${role}`);
+        else { field.riskRole = role; rolesSeen.add(section.repeatable ? `${section.id}:${role}` : role); }
+      }
+      if (f.dataRole !== undefined && f.dataRole !== null && f.dataRole !== '') {
+        const dr = f.dataRole as DataRole;
+        if (!DATA_ROLES.includes(dr)) errors.push(`${fw}: unknown data role`);
+        else if (!DATA_ROLE_TYPES[dr].includes(type)) errors.push(`${fw}: data role ${dr} needs a field of type ${DATA_ROLE_TYPES[dr].join(' or ')}`);
+        else if (section.repeatable !== (dr === 'PARTY_NAME')) errors.push(`${fw}: ${dr === 'PARTY_NAME' ? 'the owner name role belongs on a repeatable section' : 'this data role belongs on an ordinary section'}`);
+        else if (dataRolesSeen.has(dr)) errors.push(`${fw}: another field already has the data role ${dr}`);
+        else { field.dataRole = dr; dataRolesSeen.add(dr); }
+      }
+      if (f.showIf !== undefined && f.showIf !== null) {
+        const si = f.showIf as any;
+        if (!isObj(si) || typeof si.fieldId !== 'string' || !ID_RE.test(si.fieldId) || typeof si.equals !== 'string' || si.equals.length > 60 || si.fieldId === fid) errors.push(`${fw}: the "show only when" condition is not valid`);
+        else if (!fields.some((x: any) => isObj(x) && x.id === si.fieldId)) errors.push(`${fw}: the "show only when" condition refers to a field that is not in this section`);
+        else field.showIf = { fieldId: si.fieldId, equals: si.equals };
       }
       if ((type === 'text' || type === 'longtext') && f.maxLength !== undefined && f.maxLength !== null) {
         const n = optInt(f.maxLength, 1, 5000);
@@ -232,6 +282,10 @@ export function diffDefinitions(prev: TemplateDefinition | null, next: TemplateD
 export interface AnswerError { path: string; message: string }
 export type Answers = Record<string, unknown>;
 
+/** Is a conditional field visible for this entry? A yes/no condition is written "true" or "false". */
+export const shown = (f: FieldDef, item: Record<string, unknown> | undefined): boolean =>
+  !f.showIf || String(item?.[f.showIf.fieldId] ?? '') === f.showIf.equals;
+
 const isEmpty = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
 
 function checkField(f: FieldDef, v: unknown, submit: boolean, docIds: Set<string>): { value?: unknown; error?: string } {
@@ -241,7 +295,9 @@ function checkField(f: FieldDef, v: unknown, submit: boolean, docIds: Set<string
     case 'longtext': {
       if (typeof v !== 'string') return { error: 'Must be text' };
       const max = f.maxLength ?? (f.type === 'text' ? 500 : 5000);
-      return v.length > max ? { error: `Maximum ${max} characters` } : { value: v };
+      // National ID numbers are stored without dashes or spaces, so they can be searched and compared exactly.
+      const stored = f.dataRole === 'NATIONAL_ID_NUMBER' ? v.replace(/[\s-]/g, '') : v;
+      return stored.length > max ? { error: `Maximum ${max} characters` } : { value: stored };
     }
     case 'email':
       if (typeof v !== 'string' || v.length > 254) return { error: 'Must be an e-mail address' };
@@ -267,6 +323,8 @@ function checkField(f: FieldDef, v: unknown, submit: boolean, docIds: Set<string
       return { value: [...new Set(v as string[])] };
     case 'country':
       return typeof v === 'string' && COUNTRIES.has(v) ? { value: v } : { error: 'Not a recognised country' };
+    case 'currency':
+      return typeof v === 'string' && CURRENCIES.has(v) ? { value: v } : { error: 'Not a recognised currency' };
     case 'document':
       return typeof v === 'string' && docIds.has(v) ? { value: v } : { error: 'Must reference a document attached to this record' };
   }
@@ -299,6 +357,7 @@ export function validateAnswers(
       if (key !== '_id' && !s.fields.some((f) => f.id === key)) errors.push({ path: `${path}.${key}`, message: 'Unknown field' });
     }
     for (const f of s.fields) {
+      if (f.showIf && !shown(f, obj)) continue; // a question of another sector or case is neither required nor kept
       const r = checkField(f, obj[f.id], submit, docIds);
       if (r.error) errors.push({ path: `${path}.${f.id}`, message: r.error });
       else if (r.value !== undefined) out[f.id] = r.value;

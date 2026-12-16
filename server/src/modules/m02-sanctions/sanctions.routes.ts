@@ -7,6 +7,9 @@ import { bad, currentUser, int, notFound, oneOf, str, tenantOf } from '../../pla
 import type { Deps } from '../../platform/http.ts';
 import { getCddRiskInputsV1, listCddReportRowsV1, visibleCddCustomersV1 } from '../m01-cdd/contracts.ts';
 import { jobStates } from './jobs.ts';
+import { adverseMediaOf, allAdverseOutcomes, decideAdverseMedia, runAdverseMedia } from './adverse-media.ts';
+import { buildScreeningPdf } from './screening-pdf.ts';
+import { aiStatus } from '../../platform/ai.ts';
 import { listStatus, recentRefreshLog, refreshAllLists } from './lists.ts';
 import { DEFAULT_FLOOR, DEFAULT_THRESHOLD, decideHit, runScreening, settingsFor, statusOf } from './screening.ts';
 import type { ScreeningStatus } from './screening.ts';
@@ -47,7 +50,7 @@ export function sanctionsRoutes(deps: Deps): Router {
         nationalities: JSON.parse(h.nationalities), committee: h.committee, listedOn: h.listed_on, comments: h.comments },
       decision: h.decision ? { decision: h.decision, reason: h.reason, by: h.actor_id ? nm.get(h.actor_id) ?? 'user' : null, at: h.decided_at, carriedForward: !!h.carried_from } : null,
     }));
-    return { ...summary(s, nm), birthYear: s.birth_year, thresholdPct: s.threshold_pct, floorPct: s.floor_pct, listsUsed: JSON.parse(s.lists_used), hits };
+    return { ...summary(s, nm), birthYear: s.birth_year, thresholdPct: s.threshold_pct, floorPct: s.floor_pct, listsUsed: JSON.parse(s.lists_used), hits, adverseMedia: adverseMediaOf(db, s.id) };
   };
   const load = (req: Request, res: Response) => {
     const s = one(db, 'SELECT * FROM m02_screenings WHERE id = ? AND org_id = ?', String(req.params.id), tenantOf(res));
@@ -59,22 +62,23 @@ export function sanctionsRoutes(deps: Deps): Router {
     const orgId = tenantOf(res);
     const roles = currentUser(res).roles;
     res.json({
-      lists: listStatus(db), refreshLog: recentRefreshLog(db, 10), jobs: jobStates(db), settings: settingsFor(db, orgId),
+      ai: aiStatus(), lists: listStatus(db), refreshLog: recentRefreshLog(db, 10), jobs: jobStates(db), settings: settingsFor(db, orgId),
       canScreen: roles.some((x) => ['CDD_MAKER', 'CDD_CHECKER', 'COMPLIANCE_OFFICER'].includes(x)), canDecide: roles.includes('COMPLIANCE_OFFICER'),
       pendingReview: all(db, 'SELECT id FROM m02_screenings WHERE org_id = ?', orgId).filter((s) => canSee(res, { ...one(db, 'SELECT * FROM m02_screenings WHERE id = ?', s.id) }) && statusOf(db, s.id) === 'PENDING_REVIEW').length,
     });
   });
 
-  r.post('/screen', screenRoles, (req, res) => {
+  r.post('/screen', screenRoles, async (req, res) => {
     const name = str(req.body?.name, 'name', { min: 2, max: 200 });
     const subjectType = oneOf(req.body?.subjectType ?? 'INDIVIDUAL', ['INDIVIDUAL', 'ENTITY'] as const, 'subjectType');
     const birthYear = req.body?.birthYear === undefined || req.body.birthYear === null || req.body.birthYear === '' ? null : int(req.body.birthYear, 'birthYear', 1900, new Date().getUTCFullYear());
     const id = runScreening(db, { orgId: tenantOf(res), name, subjectType, birthYear, customerId: null, customerNumber: null, trigger: 'MANUAL', actor: currentUser(res) });
+    await runAdverseMedia(db, { orgId: tenantOf(res), screeningId: id, name, subjectType, actor: currentUser(res) });
     res.status(201).json(detail(one(db, 'SELECT * FROM m02_screenings WHERE id = ?', id)));
   });
 
   /** Screens a CDD customer by id. The name comes from the case itself, never from the browser. */
-  r.post('/screen-customer', screenRoles, (req, res) => {
+  r.post('/screen-customer', screenRoles, async (req, res) => {
     const orgId = tenantOf(res);
     const customerId = str(req.body?.customerId, 'customerId', { max: 60 });
     const vis = visibleCddCustomersV1(db, orgId, currentUser(res));
@@ -83,6 +87,8 @@ export function sanctionsRoutes(deps: Deps): Router {
     if (!row.name.trim()) throw bad('This case has no customer name yet. Fill in the name and save the case first.');
     const id = runScreening(db, { orgId, name: row.name, subjectType: row.customerType === 'COMPANY' ? 'ENTITY' : 'INDIVIDUAL', birthYear: null,
       customerId: row.customerId, customerNumber: row.customerNumber, trigger: 'CDD_CASE', actor: currentUser(res) });
+    await runAdverseMedia(db, { orgId, screeningId: id, name: row.name, subjectType: row.customerType === 'COMPANY' ? 'ENTITY' : 'INDIVIDUAL', actor: currentUser(res) });
+    deps.events.emit('screening.decided.v1', { orgId, customerId: row.customerId, decision: 'RUN' });
     res.status(201).json(detail(one(db, 'SELECT * FROM m02_screenings WHERE id = ?', id)));
   });
 
@@ -102,6 +108,33 @@ export function sanctionsRoutes(deps: Deps): Router {
   });
 
   r.get('/screenings/:id', (req, res) => res.json(detail(load(req, res))));
+
+  /** The screening as a report (PDF): subject, lists used, every result with its reviewer decision, and adverse media. */
+  r.get('/screenings/:id/report.pdf', async (req, res) => {
+    const user = currentUser(res);
+    const s = load(req, res);
+    const d = detail(s);
+    const pdf = await buildScreeningPdf({ firmName: one(db, 'SELECT name FROM organizations WHERE id = ?', s.org_id).name, generatedBy: user.displayName, generatedAt: now(), screening: d as any });
+    audit(db, { orgId: s.org_id, actor: user, category: 'CDD', action: 'SCREENING_REPORT_EXPORTED', objectType: 'SCREENING', objectId: s.id, details: {} });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Length', String(pdf.length));
+    res.setHeader('Content-Disposition', 'attachment; filename="screening-report-' + s.id.slice(0, 8) + '.pdf"');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.end(pdf);
+  });
+
+  r.post('/adverse-media/:id/decision', officer, (req, res) => {
+    const user = currentUser(res);
+    const m = one(db, 'SELECT * FROM m02_adverse_media WHERE id = ? AND org_id = ?', String(req.params.id), tenantOf(res));
+    if (!m) throw notFound();
+    const s = one(db, 'SELECT * FROM m02_screenings WHERE id = ?', m.screening_id);
+    if (!canSee(res, s)) throw notFound();
+    const decision = oneOf(req.body?.decision, ['TRUE_MATCH', 'FALSE_MATCH'] as const, 'decision');
+    const reason = str(req.body?.reason, 'reason', { min: 3, max: 2000 });
+    decideAdverseMedia(db, user, m.id, decision, reason);
+    if (s.customer_id) deps.events.emit('screening.decided.v1', { orgId: s.org_id, customerId: s.customer_id, decision });
+    res.json(detail(s));
+  });
 
   /** Screening history of one customer, newest first (for the CDD case screen). */
   r.get('/customers/:customerId', (req, res) => {
@@ -137,7 +170,9 @@ export function masterSanctionsRoutes(deps: Deps): Router {
   r.get('/lists', (_req, res) => res.json({ lists: listStatus(db), refreshLog: recentRefreshLog(db, 30), jobs: jobStates(db) }));
   r.post('/lists/refresh', async (_req, res) => {
     const results = await refreshAllLists(db);
-    const result = { outcome: results.UN.outcome === 'FAILED' || results.UAE.outcome === 'FAILED' ? 'FAILED' : results.UN.outcome === 'CHANGED' || results.UAE.outcome === 'CHANGED' ? 'CHANGED' : 'UNCHANGED', message: `UN: ${results.UN.message}. UAE: ${results.UAE.message}` };
+    const all5 = Object.values(results);
+    const result = { outcome: all5.some((x) => x.outcome === 'FAILED') ? 'FAILED' : all5.some((x) => x.outcome === 'CHANGED') ? 'CHANGED' : 'UNCHANGED',
+      message: Object.entries(results).map(([k, v]) => `${k}: ${v.message}`).join('. ') };
     audit(db, { orgId: null, actor: currentUser(res), category: 'CONFIG', action: 'SANCTIONS_LIST_REFRESH_REQUESTED', objectType: 'SANCTIONS_LIST', objectId: 'UN', details: { outcome: result.outcome } });
     res.json({ ...result, lists: listStatus(db) });
   });

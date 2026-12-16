@@ -146,3 +146,13 @@ This is a prototype for testing with synthetic data. None of the items below is 
   viewer and downloaded the file instead). Serving the file byte-for-byte and inline image display were verified.
 - Single server process; SQLite. Suitable for a demo and a small pilot, not sized or tested for load.
 - Tested on Windows 11 with Node.js 24.19 and a Chromium-based browser. Other operating systems and browsers: NOT RUN.
+
+
+## Added in 0.8.0
+
+- AI features (document reading, auto-fill, adverse media) are NOT usable until ANTHROPIC_API_KEY is set; they have not been run against real documents in this build, only against a mocked client in tests. Accuracy must be validated on the firm's own documents before reliance.
+- Adverse-media results are leads from a web search, not proof, and may miss or mis-attribute articles.
+- No IBM country-risk data is included; Amazon Bedrock is not implemented.
+- The sanctioned-bank list and the Sudan/Cuba currency rows are starter policy, not verified law.
+- The free quick tunnel address changes every restart; the app is prototype-grade and not hardened for public internet use.
+- The SAR/STR Word file is a working draft in goAML layout, not the goAML XML, and nothing is sent to the FIU.

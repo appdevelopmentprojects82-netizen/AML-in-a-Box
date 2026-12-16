@@ -8,10 +8,16 @@ import { TemplateBuilder } from './pages/TemplateBuilder';
 import { CddDashboard, CddTasks } from './pages/CddList';
 import { CddDetail } from './pages/CddDetail';
 import { FirmAudit, FirmUsers } from './pages/FirmAdmin';
-import { ARCHIVE_ROLES, ArchivePage } from './pages/Archive';
+import { ArchivePage } from './pages/Archive';
 import { ReportsPage } from './pages/Reports';
-import { AssessmentPage, RISK_ROLES, RiskPage } from './pages/Risk';
-import { MasterSanctionsPage, SCREEN_ROLES, SanctionsPage, ScreeningPage } from './pages/Sanctions';
+import { AssessmentPage, RiskPage } from './pages/Risk';
+import { MasterSanctionsPage, SanctionsPage, ScreeningPage } from './pages/Sanctions';
+import { Home } from './pages/Home';
+import { Db360Page } from './pages/Db360';
+import { SarPage } from './pages/Sar';
+import { DocReaderPage } from './pages/DocReader';
+import { PoliciesPage } from './pages/Policies';
+import { MasterCountryRiskPage } from './pages/CountryRisk';
 
 interface Session { me: Me; meta: Meta; modules: ModuleInfo[]; reload: () => Promise<void>; logout: () => Promise<void> }
 const Ctx = createContext<Session | null>(null);
@@ -46,10 +52,10 @@ function Login({ onDone }: { onDone: () => Promise<void> }) {
     } catch (err) { setError(err); }
   };
   return (
-    <div className="login">
+    <div className="login-wrap"><div className="login">
       <div className="card">
-        <h1>AML-in-a-Box</h1>
-        <p className="muted">Prototype · Master Configurer and firm sign-in</p>
+        <div className="logo"><div className="mark">A</div><div><h1 style={{ margin: 0 }}>AML-in-a-Box</h1><div className="muted small">Compliance platform · prototype</div></div></div>
+        <p className="muted">Master Configurer and firm sign-in</p>
         <div className="notice warn">Synthetic test data only. Do not enter real customer information.</div>
         <ErrorNote error={error} />
         <form onSubmit={submit}>
@@ -58,7 +64,7 @@ function Login({ onDone }: { onDone: () => Promise<void> }) {
           <button className="primary" style={{ marginTop: 14, width: '100%' }}>Sign in</button>
         </form>
       </div>
-    </div>
+    </div></div>
   );
 }
 
@@ -104,7 +110,7 @@ function ModulePlaceholder() {
   return (
     <div className="card placeholder">
       <div className="big">🚧</div>
-      <h1>{m.id} · {m.name}</h1>
+      <h1>{m.name}</h1><div className="muted small">{m.id}</div>
       <p><span className="badge NOT_IMPLEMENTED">NOT IMPLEMENTED</span></p>
       <h2 style={{ marginTop: 16 }}>Under development</h2>
       <p className="muted" style={{ maxWidth: 560, margin: '0 auto' }}>
@@ -146,78 +152,22 @@ function Notifications() {
 }
 
 function Shell({ children }: { children: ReactNode }) {
-  const { me, modules, logout } = useSession();
-  const [tasks, setTasks] = useState(0);
-  const cddOn = modules.find((m) => m.id === 'M01')?.enabled && me.roles.some((r) => CDD_ROLES.includes(r));
-  const decider = me.roles.some((r) => ['CDD_CHECKER', 'BUSINESS_HEAD', 'COMPLIANCE_OFFICER'].includes(r));
+  const { me, logout } = useSession();
   const { pathname } = useLocation();
-  useEffect(() => {
-    if (!cddOn || !decider) return;
-    const load = () => api('GET', '/firm/cdd/tasks').then((t) => setTasks(t.length)).catch(() => {});
-    const first = setTimeout(load, 400);
-    const t = setInterval(load, 20000);
-    return () => { clearTimeout(first); clearInterval(t); };
-  }, [cddOn, decider, pathname]);
-  const link = ({ isActive }: { isActive: boolean }) => (isActive ? 'active' : '');
+  const home = pathname === '/home';
   return (
     <div className="shell">
-      <nav className="side">
-        <div className="brand">AML-in-a-Box</div>
-        <div className="tenant">{me.isMaster ? 'Vendor · Master Configurer' : me.orgName}</div>
-        {me.isMaster ? (
-          <>
-            <h4>Master Configurer</h4>
-            <NavLink to="/master/organizations" className={link}>Organizations</NavLink>
-            <NavLink to="/master/sanctions" className={link}>Sanctions lists</NavLink>
-            <NavLink to="/master/audit" className={link}>Configuration history</NavLink>
-          </>
-        ) : (
-          <>
-            <h4>M01 · CDD</h4>
-            {cddOn ? (
-              <>
-                <NavLink to="/cdd" end className={link}>CDD dashboard</NavLink>
-                {decider && <NavLink to="/cdd-tasks" className={link}>My approval tasks {tasks > 0 && <span className="count">{tasks}</span>}</NavLink>}
-              </>
-            ) : <a className="muted">{modules.find((m) => m.id === 'M01')?.enabled ? 'No CDD role assigned' : 'Not enabled for your firm'}</a>}
-            <h4>M03 · Risk</h4>
-            {modules.find((m) => m.id === 'M03')?.enabled
-              ? (me.roles.some((r) => RISK_ROLES.includes(r)) ? <NavLink to="/risk" className={link}>Risk assessment</NavLink> : <a className="muted">No access for your role</a>)
-              : <a className="muted">Not enabled for your firm</a>}
-            <h4>M02 · Sanctions</h4>
-            {modules.find((m) => m.id === 'M02')?.enabled
-              ? (me.roles.some((r) => SCREEN_ROLES.includes(r)) ? <NavLink to="/sanctions" className={link}>Sanctions screening</NavLink> : <a className="muted">No access for your role</a>)
-              : <a className="muted">Not enabled for your firm</a>}
-            <h4>M13 · Reports</h4>
-            {modules.find((m) => m.id === 'M13')?.enabled
-              ? (me.roles.some((r) => CDD_ROLES.includes(r)) ? <NavLink to="/reports" className={link}>Customer reports</NavLink> : <a className="muted">No reports access for your role</a>)
-              : <a className="muted">Not enabled for your firm</a>}
-            <h4>M10 · Archive</h4>
-            {modules.find((m) => m.id === 'M10')?.enabled
-              ? (me.roles.some((r) => ARCHIVE_ROLES.includes(r))
-                ? <NavLink to="/archive" className={link}>Document archive</NavLink>
-                : <a className="muted">No archive access for your role</a>)
-              : <a className="muted">Not enabled for your firm</a>}
-            {(me.roles.includes('FIRM_ADMIN') || me.roles.some((r) => ['READ_ONLY_AUDITOR', 'COMPLIANCE_OFFICER'].includes(r))) && <h4>Firm</h4>}
-            {me.roles.includes('FIRM_ADMIN') && <NavLink to="/firm/users" className={link}>Users and roles</NavLink>}
-            {me.roles.some((r) => ['READ_ONLY_AUDITOR', 'COMPLIANCE_OFFICER'].includes(r)) && <NavLink to="/firm/audit" className={link}>Audit trail</NavLink>}
-          </>
-        )}
-        <h4>Other modules</h4>
-        {modules.filter((m) => m.status !== 'IMPLEMENTED').map((m) => (
-          <NavLink key={m.id} to={`/modules/${m.id}`} className={link} title={m.description}>
-            <span>{m.id} · {m.name}</span><span className="tag">dev</span>
-          </NavLink>
-        ))}
-      </nav>
+      <header className="bar">
+        <NavLink to="/home" className="brand"><span className="mark">A</span><span>AML-in-a-Box<small>{me.isMaster ? 'Vendor · Master Configurer' : me.orgName}</small></span></NavLink>
+        {!home && <NavLink to="/home">⌂ All modules</NavLink>}
+        <span className="spacer" />
+        {!me.isMaster && <Notifications />}
+        <span className="who">{me.displayName}<br /><span className="muted small">{me.roles.map((r) => r.replace(/_/g, ' ').toLowerCase()).join(', ')}</span></span>
+        <NavLink to="/account">Password</NavLink>
+        <button onClick={logout}>Sign out</button>
+      </header>
       <div className="main">
-        <div className="banner">Prototype for testing with <b>synthetic data only</b>. Not legally reviewed, not production-ready. Only M01 (CDD), M02 (sanctions: UN and UAE lists), M03 (customer risk rating), M10 (document archive, local test store) and M13 (reports) are implemented.</div>
-        <div className="top">
-          {!me.isMaster && <Notifications />}
-          <span>{me.displayName} <span className="muted small">({me.roles.map((r) => r.replace(/_/g, ' ').toLowerCase()).join(', ')})</span></span>
-          <NavLink to="/account">Password</NavLink>
-          <button onClick={logout}>Sign out</button>
-        </div>
+        <div className="banner">Prototype for testing with <b>synthetic data only</b>. Not legally reviewed, not production-ready. AI features need an API key on the server; the country-risk table holds no IBM data until a licensed file is loaded.</div>
         <div className="content">{children}</div>
       </div>
     </div>
@@ -250,14 +200,13 @@ export function App() {
   if (me.mustChangePassword) {
     return <Ctx.Provider value={session}><div className="login"><ChangePassword forced /></div></Ctx.Provider>;
   }
-  const home = me.isMaster ? '/master/organizations'
-    : me.roles.some((r) => CDD_ROLES.includes(r)) ? '/cdd'
-    : me.roles.includes('FIRM_ADMIN') ? '/firm/users' : '/account';
+  const home = '/home';
   return (
     <Ctx.Provider value={session}>
       <Shell>
         <Routes>
           <Route path="/" element={<Navigate to={home} replace />} />
+          <Route path="/home" element={<Home />} />
           <Route path="/account" element={<ChangePassword />} />
           <Route path="/modules/:id" element={<ModulePlaceholder />} />
           {me.isMaster ? (
@@ -267,6 +216,7 @@ export function App() {
               <Route path="/master/organizations/:orgId/templates/:templateId" element={<TemplateBuilder />} />
               <Route path="/master/audit" element={<MasterAudit />} />
               <Route path="/master/sanctions" element={<MasterSanctionsPage />} />
+              <Route path="/master/country-risk" element={<MasterCountryRiskPage />} />
             </>
           ) : (
             <>
@@ -277,8 +227,14 @@ export function App() {
               <Route path="/reports" element={<ReportsPage />} />
               <Route path="/risk" element={<RiskPage />} />
               <Route path="/risk/assessments/:id" element={<AssessmentPage />} />
-              <Route path="/sanctions" element={<SanctionsPage />} />
-              <Route path="/sanctions/screenings/:id" element={<ScreeningPage />} />
+              <Route path="/screening" element={<SanctionsPage />} />
+              <Route path="/screening/results/:id" element={<ScreeningPage />} />
+              <Route path="/sanctions" element={<Navigate to="/screening" replace />} />
+              <Route path="/db360" element={<Db360Page />} />
+              <Route path="/sar" element={<SarPage />} />
+              <Route path="/sar/:id" element={<SarPage />} />
+              <Route path="/doc-reader" element={<DocReaderPage />} />
+              <Route path="/policies" element={<PoliciesPage />} />
               <Route path="/firm/users" element={<FirmUsers />} />
               <Route path="/firm/audit" element={<FirmAudit />} />
             </>

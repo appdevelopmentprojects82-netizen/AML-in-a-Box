@@ -28,7 +28,7 @@ if (one(db, 'SELECT 1 AS x FROM organizations WHERE name = ?', ORG_NAME)) {
   const credentials: [string, string, string][] = [];
   tx(db, () => {
     const orgId = createOrganization(db, master, { name: ORG_NAME, sector: 'REAL_ESTATE', jurisdiction: 'UAE_MAINLAND' });
-    setEntitlement(db, master, orgId, 'M01', true, null);
+    for (const m of ['M01', 'M02', 'M03', 'M07', 'M09', 'M10', 'M13', 'M15', 'M16']) setEntitlement(db, master, orgId, m, true, null);
     // Owner-approved route (D-05): one level; any Checker or Compliance Officer other than the maker.
     saveRoute(db, master, orgId, [{ roles: ['CDD_CHECKER', 'COMPLIANCE_OFFICER'] }]);
     for (const [type, name, def] of [

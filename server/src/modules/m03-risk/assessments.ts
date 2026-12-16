@@ -8,6 +8,7 @@ import { isEntitled } from '../../platform/modules.ts';
 import { notify } from '../../platform/firm.routes.ts';
 import { getCddRiskInputsV1 } from '../m01-cdd/contracts.ts';
 import { trueMatchFor } from '../m02-sanctions/screening.ts';
+import { adverseTrueFor } from '../m02-sanctions/adverse-media.ts';
 import { assess } from './engine.ts';
 import type { Assessment, Rating, RiskInputs } from './engine.ts';
 import { countryName, rulesFor } from './rules.ts';
@@ -35,18 +36,22 @@ export function runAssessment(db: Db, orgId: string, customerId: string, trigger
     customerType: cdd.customerType,
     nationality: str(value('NATIONALITY')), secondNationality: str(value('SECOND_NATIONALITY')), residence: str(value('RESIDENCE_COUNTRY')),
     incomeType: value('INCOME_TYPE') === 'salaried' ? 'salaried' : value('INCOME_TYPE') === 'self_employed' ? 'self_employed' : null,
+    paymentMode: str(value('PAYMENT_MODE')), currency: str(value('CURRENCY')), originBank: str(value('ORIGIN_BANK')), originCountry: str(value('ORIGIN_COUNTRY')),
+    sanctionedRegion: bool(value('SANCTIONED_REGION')),
     sanctionedFlows: bool(value('SANCTIONED_FLOWS')), pep: bool(value('PEP')), adverseNews: bool(value('ADVERSE_NEWS')), cashUse: bool(value('CASH_USE')),
-    screening: { available: false, trueMatch: false },
+    parties: cdd.parties.map((p) => ({ name: p.name, nationality: p.nationality, residence: p.residence, percent: p.percent })),
+    screening: { available: false, trueMatch: false }, adverseMediaTrue: adverseTrueFor(db, orgId, customerId),
   };
   const screening = trueMatchFor(db, orgId, customerId);
   inputs.screening = { available: screening.available, trueMatch: screening.trueMatch };
   const rules = rulesFor(db, orgId);
-  const present = Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.present]));
-  const result: Assessment = assess(inputs, { sanctioned: rules.sanctioned, highRisk: rules.highRisk }, countryName, present);
+  const present: Record<string, boolean> = { ...Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.present])), PARTIES: cdd.partyRolesPresent.PARTY_NATIONALITY && cdd.partyRolesPresent.PARTY_RESIDENCE, ...cdd.partyRolesPresent };
+  const result: Assessment = assess(inputs, { sanctioned: rules.sanctioned, highRisk: rules.highRisk, countryRatings: rules.countryRatings, currencyRules: rules.currencyRules, sanctionedBanks: rules.sanctionedBanks }, countryName, present);
   // A revision that is being submitted is still a draft row at this moment; for the record it is "awaiting approval".
   const revisionState = trigger === 'AUTO_ON_SUBMISSION' ? 'PENDING' : cdd.revision.state;
+  // A draft rating is a preview for the maker; it is labelled as such and replaced by the rating made on submission.
 
-  const signature = crypto.createHash('sha256').update(JSON.stringify([cdd.revision.id, rules.version, inputs])).digest('hex');
+  const signature = crypto.createHash('sha256').update(JSON.stringify([cdd.revision.id, rules.version, inputs, revisionState === 'DRAFT' ? 'DRAFT' : 'SUBMITTED'])).digest('hex');
   const latest = one(db, 'SELECT id, signature, overall FROM m03_assessments WHERE org_id = ? AND customer_id = ? ORDER BY version_no DESC LIMIT 1', orgId, customerId);
   if (latest?.signature === signature) return { id: latest.id, created: false };
 
@@ -57,10 +62,13 @@ export function runAssessment(db: Db, orgId: string, customerId: string, trigger
     inputs: {
       nationalities: [inputs.nationality, inputs.secondNationality].filter(Boolean).map((c) => ({ code: c, name: countryName(c as string) })),
       residence: inputs.residence ? { code: inputs.residence, name: countryName(inputs.residence) } : null,
-      incomeType: inputs.incomeType, sanctionedFlows: inputs.sanctionedFlows, pep: inputs.pep, adverseNews: inputs.adverseNews, cashUse: inputs.cashUse,
+      incomeType: inputs.incomeType, paymentMode: inputs.paymentMode, currency: inputs.currency, originBank: inputs.originBank,
+      originCountry: inputs.originCountry ? { code: inputs.originCountry, name: countryName(inputs.originCountry) } : null, sanctionedRegion: inputs.sanctionedRegion,
+      sanctionedFlows: inputs.sanctionedFlows, pep: inputs.pep, adverseNews: inputs.adverseNews, cashUse: inputs.cashUse, adverseMediaTrue: inputs.adverseMediaTrue,
+      parties: inputs.parties,
     },
     result,
-    rules: { version: rules.version, sanctioned: rules.sanctioned, highRisk: rules.highRisk, sanctionedSource: rules.sanctionedSource, highRiskSource: rules.highRiskSource },
+    rules: { version: rules.version, sanctioned: rules.sanctioned, highRisk: rules.highRisk, sanctionedSource: rules.sanctionedSource, highRiskSource: rules.highRiskSource, countryRatingsCount: Object.keys(rules.countryRatings).length },
     screening: { available: screening.available, trueMatch: screening.trueMatch, basis: screening.basis, screeningId: screening.screeningId, status: screening.status },
     cddRevision: { id: cdd.revision.id, revisionNo: cdd.revision.revisionNo, state: revisionState, submittedAt: cdd.revision.submittedAt, approvedAt: cdd.revision.approvedAt, templateVersion: cdd.revision.templateVersion },
   };
@@ -108,6 +116,9 @@ export type RiskRatingV1 = { overall: Rating | null; section1: Rating | null; se
 export function latestRiskRatingsV1(db: Db, orgId: string): Map<string, RiskRatingV1> {
   const out = new Map<string, RiskRatingV1>();
   if (!isEntitled(db, orgId, 'M03')) return out;
-  for (const a of latestAssessments(db, orgId)) out.set(a.customer_id, { overall: a.overall, section1: a.section1, section2: a.section2, status: a.status, runAt: a.run_at, assessmentId: a.id });
+  // Draft previews (a maker pressing Run Risk Assessment) are not ratings of the customer: reports and the 360 view skip them.
+  const rows = all(db, `SELECT a.* FROM m03_assessments a WHERE a.org_id = ? AND a.revision_state <> 'DRAFT'
+                   AND a.version_no = (SELECT MAX(b.version_no) FROM m03_assessments b WHERE b.org_id = a.org_id AND b.customer_id = a.customer_id AND b.revision_state <> 'DRAFT')`, orgId);
+  for (const a of rows) out.set(a.customer_id, { overall: a.overall, section1: a.section1, section2: a.section2, status: a.status, runAt: a.run_at, assessmentId: a.id });
   return out;
 }

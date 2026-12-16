@@ -26,7 +26,11 @@ const TEMPLATE = {
     TEST_TEMPLATE.sections[1],
     { id: 'risk', title: 'Risk questions', repeatable: false, fields: [
       YESNO('flows', 'Money to or from a sanctioned country', 'SANCTIONED_FLOWS'), YESNO('pep', 'PEP', 'PEP'),
-      YESNO('adverse', 'Adverse news', 'ADVERSE_NEWS'), YESNO('cash', 'Cash', 'CASH_USE'),
+      YESNO('adverse', 'Adverse news', 'ADVERSE_NEWS'), YESNO('cash', 'Cash', 'CASH_USE'), YESNO('region', 'Sanctioned region of Ukraine', 'SANCTIONED_REGION'),
+      { id: 'pay', label: 'Payment mode', type: 'select', required: false, riskRole: 'PAYMENT_MODE', options: ['bank_transfer', 'cash', 'cheque', 'card', 'virtual_asset', 'other'].map((v) => ({ value: v, label: v })) },
+      { id: 'cur', label: 'Currency', type: 'currency', required: false, riskRole: 'CURRENCY' },
+      { id: 'obank', label: 'Originating bank', type: 'text', required: false, riskRole: 'ORIGIN_BANK' },
+      { id: 'ocountry', label: 'Origin country', type: 'country', required: false, riskRole: 'ORIGIN_COUNTRY' },
     ] },
   ],
 };
@@ -60,8 +64,8 @@ async function setupOrg(name: string) {
   return org.body.id as string;
 }
 
-type Facts = { nat?: string; nat2?: string; res?: string; income?: string; flows?: boolean; pep?: boolean; adverse?: boolean; cash?: boolean };
-const BASE: Facts = { nat: 'GB', res: 'AE', income: 'salaried', flows: false, pep: false, adverse: false, cash: false };
+type Facts = { nat?: string; nat2?: string; res?: string; income?: string; flows?: boolean; pep?: boolean; adverse?: boolean; cash?: boolean; region?: boolean; pay?: string; cur?: string; obank?: string; ocountry?: string };
+const BASE: Facts = { nat: 'GB', res: 'AE', income: 'salaried', flows: false, pep: false, adverse: false, cash: false, region: false, pay: 'bank_transfer', cur: 'AED' };
 
 /** Approves a pending case level by level, using a user who holds the role of the current level. */
 async function approveFully(id: string, revisionId: string, reader: User = officer) {
@@ -84,7 +88,7 @@ async function approvedCase(m: User, approver: User, name: string, facts: Facts 
   const identity: any = { full_name: name, date_of_birth: '1990-01-31' };
   for (const [k, v] of [['nationality', f.nat], ['second_nationality', f.nat2], ['residence', f.res], ['income_type', f.income]] as const) if (v !== undefined) identity[k] = v;
   const risk: any = {};
-  for (const [k, v] of [['flows', f.flows], ['pep', f.pep], ['adverse', f.adverse], ['cash', f.cash]] as const) if (v !== undefined) risk[k] = v;
+  for (const [k, v] of [['flows', f.flows], ['pep', f.pep], ['adverse', f.adverse], ['cash', f.cash], ['region', f.region], ['pay', f.pay], ['cur', f.cur], ['obank', f.obank], ['ocountry', f.ocountry]] as const) if (v !== undefined) risk[k] = v;
   let d = await m.client.req('PATCH', `/firm/cdd/${id}/draft`, { answers: { identity, parties: [], risk }, expectedRowVersion: created.body.customer.rowVersion });
   assert.equal(d.status, 200, JSON.stringify(d.body));
   d = await m.client.upload(`/firm/cdd/${id}/documents`, { categoryId: 'identity_document' }, 'synthetic.pdf', PDF);
@@ -140,7 +144,7 @@ test('K02 Off by default; country lists start as the owner sanctioned list plus 
   assert.equal((await enableM(orgB, 'M03')).status, 200);
   const base = `/master/organizations/${orgA}/risk-rules`;
   const v = await master.get(base);
-  assert.deepEqual(v.body.sanctioned, ['BY', 'CU', 'IR', 'KP', 'RU', 'SS', 'SY']);
+  assert.deepEqual(v.body.sanctioned, ['BY', 'CU', 'IR', 'KP', 'RU', 'SD', 'SY']);
   for (const c of ['KP', 'IR', 'MM', 'AO', 'IQ', 'KW', 'LB', 'YE', 'VG', 'BA']) assert.ok(v.body.highRisk.includes(c), `FATF list includes ${c}`);
   assert.equal(v.body.highRisk.length, 21);
   assert.match(v.body.highRiskSource, /FATF.*30 October 2026/);
@@ -165,8 +169,8 @@ test('K03 Submission triggers the assessment (before any approval); a clean cust
   assert.equal(a.overall, 'LOW');
   assert.deepEqual([a.status, a.section1, a.section2, a.trigger], ['COMPLETE', 'LOW', 'LOW', 'AUTO_ON_SUBMISSION']);
   const d = (await checker.client.get(`/firm/risk/assessments/${a.id}`)).body;
-  assert.deepEqual(d.detail.result.section1.factors.map((f: any) => f.key), ['NATIONALITY', 'RESIDENCE', 'INCOME_TYPE']);
-  assert.equal(d.detail.result.section2.overrides.length, 6);
+  assert.deepEqual(d.detail.result.section1.factors.map((f: any) => f.key), ['NATIONALITY', 'RESIDENCE', 'INCOME_TYPE', 'PAYMENT_MODE']);
+  assert.equal(d.detail.result.section2.overrides.length, 8);
   assert.ok(d.detail.result.steps.length >= 3);
   assert.equal(d.detail.rules.version >= 1, true);
   assert.ok(d.detail.cddRevision.revisionNo >= 1);
@@ -179,18 +183,20 @@ test('K04 Owner rules through the real flow: sanctioned nationality, residence, 
     return (await latest(checker, c.id));
   };
   const ru = await rate('Rule Ru Abroad', { nat: 'RU', res: 'GB' });
-  assert.deepEqual([ru.section1, ru.overall], ['RESTRICTED', 'RESTRICTED'], 'sanctioned nationality, not in the UAE: Restricted');
+  assert.deepEqual([ru.section1, ru.overall], ['HIGH', 'HIGH'], 'sanctioned nationality living outside the UAE in a non-sanctioned country: High');
   const ruUae = await rate('Rule Ru In Uae', { nat: 'RU', res: 'AE' });
-  assert.deepEqual([ruUae.section1, ruUae.overall], ['HIGH', 'MEDIUM'], 'sanctioned nationality living in the UAE: High, then Medium by the Section 3 rule');
+  assert.deepEqual([ruUae.section1, ruUae.overall], ['MEDIUM', 'MEDIUM'], 'sanctioned nationality living in the UAE: Medium');
+  const ruRu = await rate('Rule Ru In Russia', { nat: 'RU', res: 'RU' });
+  assert.equal(ruRu.overall, 'RESTRICTED', 'sanctioned nationality living in a sanctioned country: Restricted');
   const dual = await rate('Rule Dual', { nat: 'GB', nat2: 'IR', res: 'GB' });
-  assert.equal(dual.overall, 'RESTRICTED', 'dual nationality: the highest-risk nationality counts');
+  assert.equal(dual.overall, 'RESTRICTED', 'dual nationality: the highest-risk nationality counts (Iran is raised one level)');
   const sy = await rate('Rule Syria', { nat: 'GB', res: 'SY' });
-  assert.deepEqual([sy.section1, sy.section2, sy.overall], ['PROHIBITED', 'PROHIBITED', 'PROHIBITED'], 'resident of a sanctioned country');
+  assert.deepEqual([sy.section1, sy.section2, sy.overall], ['RESTRICTED', 'LOW', 'RESTRICTED'], 'resident of a sanctioned country');
   const kw = await rate('Rule Kuwait', { nat: 'GB', res: 'KW' });
-  assert.deepEqual([kw.section1, kw.section2, kw.overall], ['HIGH', 'LOW', 'MEDIUM'], 'resident of a high-risk country: Section 1 High, Section 2 Low -> Medium');
+  assert.deepEqual([kw.section1, kw.section2, kw.overall], ['HIGH', 'LOW', 'HIGH'], 'resident of a high-risk country: High');
   const selfKw = await rate('Rule Self Kuwait', { res: 'KW', income: 'self_employed' });
   assert.equal(selfKw.section1, 'HIGH');
-  assert.equal(selfKw.overall, 'MEDIUM');
+  assert.equal(selfKw.overall, 'HIGH');
   const self = await rate('Rule Self Plain', { income: 'self_employed' });
   assert.deepEqual([self.section1, self.overall], ['MEDIUM', 'MEDIUM']);
   for (const [name, facts] of [['Rule Flows', { flows: true }], ['Rule Pep', { pep: true }], ['Rule News', { adverse: true }], ['Rule Cash', { cash: true }]] as const) {
@@ -200,7 +206,14 @@ test('K04 Owner rules through the real flow: sanctioned nationality, residence, 
   const both = await rate('Rule Kuwait Pep', { res: 'KW', pep: true });
   assert.equal(both.overall, 'RESTRICTED', 'an override beats a High Section 1');
   const notes = (await officer.client.get('/firm/notifications')).body.filter((n: any) => /Risk assessment: .* is rated (RESTRICTED|PROHIBITED)/.test(n.message));
-  assert.ok(notes.length >= 6, 'Compliance Officers are told about Restricted and Prohibited customers');
+  assert.ok(notes.length >= 6, 'Compliance Officers are told about Restricted customers');
+  // Currency, bank, region, payment mode.
+  assert.equal((await rate('Rule Sudan Usd', { nat: 'SD', res: 'AE', cur: 'USD' })).overall, 'RESTRICTED', 'USD with Sudan is a restricted currency dealing');
+  assert.equal((await rate('Rule Sudan Aed', { nat: 'SD', res: 'AE', cur: 'AED' })).overall, 'MEDIUM', 'AED with Sudan living in the UAE: Medium');
+  assert.equal((await rate('Rule Cuba Usd', { res: 'AE', ocountry: 'CU', cur: 'USD' })).overall, 'RESTRICTED');
+  assert.equal((await rate('Rule Sber', { obank: 'Sberbank of Russia', ocountry: 'RU' })).overall, 'RESTRICTED', 'money from a sanctioned Russian bank');
+  assert.equal((await rate('Rule Region', { region: true })).overall, 'RESTRICTED', 'link to the sanctioned areas of Ukraine');
+  assert.equal((await rate('Rule Crypto', { pay: 'virtual_asset' })).overall, 'HIGH', 'virtual asset payment');
   assert.equal((await checker.client.get('/firm/notifications')).body.filter((n: any) => /Risk assessment:/.test(n.message)).length, 0);
 });
 
@@ -209,7 +222,7 @@ test('K05 Missing answers: no overall rating, the missing items are named, an al
   const a = await latest(checker, c.id);
   assert.equal(a.status, 'INCOMPLETE');
   assert.equal(a.overall, null);
-  assert.equal(a.provisionalFloor, 'PROHIBITED');
+  assert.equal(a.provisionalFloor, 'RESTRICTED');
   assert.deepEqual(a.missing.sort(), ['Nationality', 'Politically exposed person', 'Source of income (salaried or self-employed)'].sort());
   const sum = (await checker.client.get('/firm/risk/summary')).body;
   assert.ok(sum.counts.INCOMPLETE >= 1);
@@ -217,7 +230,7 @@ test('K05 Missing answers: no overall rating, the missing items are named, an al
 });
 
 test('K06 Reassessment: unchanged inputs create nothing; changed country lists create a new version; only Checker/Officer can ask', async () => {
-  assert.equal((await maker.client.post(`/firm/risk/customers/${low.id}/assess`)).status, 403);
+  assert.equal((await maker.client.post(`/firm/risk/customers/${low.id}/assess`)).status, 200, 'a maker can run the assessment on own cases');
   assert.equal((await auditor.client.post(`/firm/risk/customers/${low.id}/assess`)).status, 403);
   const same = await checker.client.post(`/firm/risk/customers/${low.id}/assess`);
   assert.deepEqual([same.status, same.body.created], [200, false]);
@@ -227,13 +240,15 @@ test('K06 Reassessment: unchanged inputs create nothing; changed country lists c
   await master.req('PUT', `/master/organizations/${orgA}/risk-rules`, { sanctioned: cur.sanctioned, highRisk: [...cur.highRisk, 'GB'] });
   const again = await officer.client.post(`/firm/risk/customers/${low.id}/assess`);
   assert.deepEqual([again.status, again.body.created, again.body.trigger], [201, true, 'MANUAL']);
-  assert.equal(again.body.overall, 'MEDIUM', 'nationality in a high-risk country: Section 1 High -> Medium');
+  assert.equal(again.body.overall, 'HIGH', 'nationality in a high-risk country: High');
   assert.equal(again.body.versionNo, 2);
   assert.equal(again.body.detail.rules.version, cur.version + 1);
   assert.equal((await checker.client.get(`/firm/risk/customers/${low.id}`)).body.history.length, 2);
   await master.post(`/master/organizations/${orgA}/risk-rules/reset`);
   const draft = await maker.client.post('/firm/cdd', { customerType: 'INDIVIDUAL' });
-  assert.equal((await checker.client.post(`/firm/risk/customers/${draft.body.customer.id}/assess`)).body.error.code, 'NOT_SUBMITTED', 'a draft is not assessed');
+  const prev = await maker.client.post(`/firm/risk/customers/${draft.body.customer.id}/assess`);
+  assert.equal(prev.status, 201, 'a draft can be assessed (a preview for the maker)');
+  assert.equal(prev.body.status, 'INCOMPLETE', 'an empty draft cannot be rated and says what is missing');
 });
 
 let hitCase: { id: string; number: string };
@@ -257,7 +272,7 @@ test('K07 A TRUE match in sanctions screening makes the customer Prohibited auto
   const dec = await officer.client.post(`/firm/sanctions/hits/${scr.body.hits[0].id}/decision`, { decision: 'TRUE_MATCH', reason: 'Confirmed identity' });
   assert.equal(dec.body.status, 'TRUE_MATCH');
   const a = await latest(checker, hitCase.id);
-  assert.deepEqual([a.overall, a.section2, a.trigger], ['PROHIBITED', 'PROHIBITED', 'AUTO_SCREENING_DECISION']);
+  assert.deepEqual([a.overall, a.section2, a.trigger], ['RESTRICTED', 'RESTRICTED', 'AUTO_SCREENING_DECISION']);
   const d = (await checker.client.get(`/firm/risk/assessments/${a.id}`)).body;
   assert.equal(d.detail.screening.trueMatch, true);
   assert.equal(d.detail.result.section2.overrides.find((o: any) => o.key === 'SCREENING_TRUE_MATCH').triggered, true);
@@ -277,7 +292,7 @@ test('K08 Visibility and tenant isolation of risk assessments', async () => {
   const forged = await checkerB.client.req('GET', `/firm/risk/assessments?orgId=${orgA}`, undefined, { 'x-org-id': orgA });
   assert.equal(forged.body.total, 0);
   assert.equal((await master.get('/firm/risk/summary')).status, 403, 'the vendor has no access to firm assessments');
-  assert.equal((await checker.client.get('/firm/risk/assessments?rating=PROHIBITED')).body.items.every((x: any) => x.overall === 'PROHIBITED'), true);
+  assert.equal((await checker.client.get('/firm/risk/assessments?rating=RESTRICTED')).body.items.every((x: any) => x.overall === 'RESTRICTED'), true);
   assert.equal((await checker.client.get('/firm/risk/assessments?q=zaltorin')).body.total, 1);
 });
 
@@ -303,10 +318,10 @@ test('K10 Reports show the risk rating: list, Excel, PDF and detail; "Not assess
   const rows = (await officer.client.get('/firm/reports/customers')).body;
   assert.equal(rows.risk.enabled, true);
   const byName = (n: string) => rows.rows.find((r: any) => r.name === n).risk;
-  assert.equal(byName('Zaltorin Vexmarr'), 'Prohibited');
+  assert.equal(byName('Zaltorin Vexmarr'), 'Restricted');
   assert.equal(byName('Rule Cash'), 'Restricted');
-  assert.equal(byName('Rule Kuwait'), 'Medium');
-  assert.equal(byName('Rule Syria'), 'Prohibited');
+  assert.equal(byName('Rule Kuwait'), 'High');
+  assert.equal(byName('Rule Syria'), 'Restricted');
   assert.equal(byName('Incomplete Person'), 'Incomplete (cannot be rated)');
   assert.equal(byName('Approved While Off'), 'Not assessed');
   assert.equal(rows.rows.find((r: any) => r.status === 'DRAFT' || r.status === 'PENDING_APPROVAL')?.risk ?? 'Not assessed', 'Not assessed', 'cases without an approval have no rating');
@@ -324,10 +339,10 @@ test('K10 Reports show the risk rating: list, Excel, PDF and detail; "Not assess
 
   const hit = rows.rows.find((r: any) => r.name === 'Zaltorin Vexmarr');
   const d = (await officer.client.get(`/firm/reports/customers/${hit.customerId}`)).body;
-  assert.match(d.risk.text, /^Prohibited \(Section 1 Low, Section 2 Prohibited; assessed \d{4}-\d{2}-\d{2}\)$/);
+  assert.match(d.risk.text, /^Restricted \(Section 1 Low, Section 2 Restricted; assessed \d{4}-\d{2}-\d{2}\)$/);
   const dx = new ExcelJS.Workbook();
   await dx.xlsx.load((await officer.client.get(`/firm/reports/customers/${hit.customerId}/detail.xlsx`)).body);
-  assert.match(JSON.stringify(dx.getWorksheet('Customer')!.getSheetValues()), /Risk rating.*Prohibited/);
+  assert.match(JSON.stringify(dx.getWorksheet('Customer')!.getSheetValues()), /Risk rating.*Restricted/);
   assert.equal((await officer.client.get(`/firm/reports/customers/${hit.customerId}/detail.pdf`)).body.subarray(0, 5).toString(), '%PDF-');
 
   const search = (await officer.client.get('/firm/reports/search?q=rule cash')).body.rows[0];
@@ -360,18 +375,18 @@ test('R01 The submitted CDD is assessed BEFORE approval and the rating decides t
   assert.equal((await bhead.client.post(`/firm/cdd/${low.id}/approve`, { revisionId: low.revisionId })).status, 403, 'nor the business head for Low');
   assert.equal((await officer.client.post(`/firm/cdd/${low.id}/approve`, { revisionId: low.revisionId })).status, 200);
 
-  for (const [name, facts, rating] of [['Route Medium', { res: 'KW' }, 'MEDIUM'], ['Route High Self', { income: 'self_employed' }, 'MEDIUM']] as const) {
+  for (const [name, facts, rating] of [['Route High', { res: 'KW' }, 'HIGH'], ['Route Medium Self', { income: 'self_employed' }, 'MEDIUM']] as const) {
     const c = await pending(maker, name, facts as Facts);
     d = (await officer.client.get(`/firm/cdd/${c.id}`)).body;
     assert.deepEqual(levels(d), [['COMPLIANCE_OFFICER']], name);
     assert.equal((await officer.client.get(`/firm/risk/customers/${c.id}`)).body.latest.overall, rating);
   }
 
-  for (const [name, facts, rating] of [['Route Restricted', { cash: true }, 'RESTRICTED'], ['Route Prohibited', { res: 'SY' }, 'PROHIBITED']] as const) {
+  for (const [name, facts, rating] of [['Route Restricted', { cash: true }, 'RESTRICTED'], ['Route Restricted Syria', { res: 'SY' }, 'RESTRICTED']] as const) {
     const c = await pending(maker, name, facts as Facts);
     d = (await officer.client.get(`/firm/cdd/${c.id}`)).body;
     assert.deepEqual(levels(d), [['BUSINESS_HEAD'], ['COMPLIANCE_OFFICER']], `${rating}: Business head first, then Compliance officer`);
-    assert.match(d.approval.routeReason, /^Risk rating (Restricted|Prohibited): approval by level 1: Business head, then level 2: Compliance officer$/);
+    assert.match(d.approval.routeReason, /^Risk rating Restricted: approval by level 1: Business head, then level 2: Compliance officer$/);
     assert.equal((await officer.client.get(`/firm/risk/customers/${c.id}`)).body.latest.overall, rating);
     assert.equal((await officer.client.post(`/firm/cdd/${c.id}/approve`, { revisionId: c.revisionId })).status, 403, 'the officer cannot skip the business head');
     assert.equal((await bhead.client.get('/firm/cdd/tasks')).body.some((x: any) => x.id === c.id), true, 'the business head has the task');
@@ -380,7 +395,7 @@ test('R01 The submitted CDD is assessed BEFORE approval and the rating decides t
     assert.equal((await officer.client.get('/firm/cdd/tasks')).body.some((x: any) => x.id === c.id), true, 'now it is with the officer');
     assert.equal((await bhead.client.post(`/firm/cdd/${c.id}/approve`, { revisionId: c.revisionId })).status, 403, 'the business head cannot decide level 2');
     const done = await officer.client.post(`/firm/cdd/${c.id}/approve`, { revisionId: c.revisionId, comment: 'Compliance approval' });
-    assert.equal(done.body.customer.status, 'APPROVED', 'Prohibited is flagged and routed, not blocked (owner decision)');
+    assert.equal(done.body.customer.status, 'APPROVED', 'Restricted is flagged and routed, not blocked (owner decision)');
   }
   const trail = (await officer.client.get(`/firm/cdd/${(await pending(maker, 'Route Trail', { cash: true })).id}/history`)).body;
   assert.equal(trail[trail.length - 1].action, 'Submitted for Approval by Maker');
@@ -415,7 +430,7 @@ test('R03 An error found by an approver: return to the maker, correct the entry,
   assert.equal(d.revision.revisionNo, 2);
   assert.deepEqual(levels(d), [['COMPLIANCE_OFFICER']], 'corrected data is a lower rating and a shorter route');
   const hist = (await officer.client.get(`/firm/risk/customers/${c.id}`)).body.history;
-  assert.deepEqual(hist.map((h: any) => [h.versionNo, h.revisionNo, h.overall]), [[2, 2, 'LOW'], [1, 1, 'PROHIBITED']], 'the first assessment is kept as history');
+  assert.deepEqual(hist.map((h: any) => [h.versionNo, h.revisionNo, h.overall]), [[2, 2, 'LOW'], [1, 1, 'RESTRICTED']], 'the first assessment is kept as history');
   assert.equal((await officer.client.post(`/firm/cdd/${c.id}/approve`, { revisionId: sub.body.revision.id })).body.customer.status, 'APPROVED');
   // the officer at the second level can also send a case back
   const c2 = await pending(maker, 'Route Late Error', { cash: true });
@@ -431,17 +446,17 @@ test('R04 If the rating changes while a case waits (true screening match), appro
   assert.ok(scr.body.hits.length >= 1);
   await officer.client.post(`/firm/sanctions/hits/${scr.body.hits[0].id}/decision`, { decision: 'TRUE_MATCH', reason: 'Confirmed' });
   const now = (await officer.client.get(`/firm/risk/customers/${c.id}`)).body.latest;
-  assert.deepEqual([now.overall, now.revisionState, now.trigger], ['PROHIBITED', 'PENDING', 'AUTO_SCREENING_DECISION']);
+  assert.deepEqual([now.overall, now.revisionState, now.trigger], ['RESTRICTED', 'PENDING', 'AUTO_SCREENING_DECISION']);
   const refused = await officer.client.post(`/firm/cdd/${c.id}/approve`, { revisionId: c.revisionId });
   assert.equal(refused.status, 409);
   assert.equal(refused.body.error.code, 'ROUTE_OUTDATED');
-  assert.match(refused.body.error.message, /now Prohibited.*Business head.*Return it to the maker/);
+  assert.match(refused.body.error.message, /now Restricted.*Business head.*Return it to the maker/);
   const back = await officer.client.post(`/firm/cdd/${c.id}/return`, { revisionId: c.revisionId, comment: 'Resubmit: sanctions match recorded' });
   assert.equal(back.status, 200, 'returning is always possible');
   const detail = (await maker.client.get(`/firm/cdd/${c.id}`)).body;
   const resub = await maker.client.post(`/firm/cdd/${c.id}/submit`, { expectedRowVersion: detail.customer.rowVersion });
   assert.equal(resub.status, 200);
-  assert.deepEqual(levels((await officer.client.get(`/firm/cdd/${c.id}`)).body), [['BUSINESS_HEAD'], ['COMPLIANCE_OFFICER']], 'resubmitted on the Prohibited route');
+  assert.deepEqual(levels((await officer.client.get(`/firm/cdd/${c.id}`)).body), [['BUSINESS_HEAD'], ['COMPLIANCE_OFFICER']], 'resubmitted on the Restricted route');
 });
 
 test('R05 The Master edits the rating-to-approval routes per firm; in-flight cases keep their route; a missing approver role is reported clearly', async () => {

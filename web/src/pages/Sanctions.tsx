@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { api, fmt, label } from '../api';
+import { api, download, fmt, label } from '../api';
 import { ErrorNote, useSession } from '../App';
 
 const STATUS_TEXT: Record<string, string> = { NO_MATCH: 'No match', PENDING_REVIEW: 'Pending review', TRUE_MATCH: 'True match', FALSE_MATCH: 'False match' };
@@ -9,7 +9,7 @@ const STATUS_BADGE: Record<string, string> = { NO_MATCH: 'ACTIVE', PENDING_REVIE
 export const SCREEN_ROLES = ['CDD_MAKER', 'CDD_CHECKER', 'BUSINESS_HEAD', 'COMPLIANCE_OFFICER', 'READ_ONLY_AUDITOR'];
 
 const StatusBadge = ({ s }: { s: string }) => <span className={`badge ${STATUS_BADGE[s]}`}>{STATUS_TEXT[s] ?? s}</span>;
-const SOURCE_TEXT: Record<string, string> = { UN: 'UN Consolidated List', UAE: 'UAE Local Terrorist List' };
+const SOURCE_TEXT: Record<string, string> = { UN: 'UN Consolidated List', UAE: 'UAE Local Terrorist List', OFAC: 'US OFAC SDN List', EU: 'EU Consolidated Sanctions List', UK: 'UK HMT / OFSI Sanctions List' };
 
 const SIMILARITY_NOTE = 'The percentage is a similarity score between two names. It is not the probability that the person is sanctioned. A person must be confirmed by a reviewer.';
 
@@ -93,7 +93,10 @@ export function ScreeningResult({ d, canDecide, onChanged }: { d: any; canDecide
     <div className="card">
       <div className="spread">
         <h2 style={{ margin: 0 }}>Result for “{d.subjectName}” <StatusBadge s={d.status} /></h2>
-        {d.customerNumber && <Link to={`/cdd?q=${d.customerNumber}`} className="btn">Open CDD case {d.customerNumber}</Link>}
+        <div className="row">
+          {d.customerNumber && <Link to={`/cdd?q=${d.customerNumber}`} className="btn">Open case {d.customerNumber}</Link>}
+          <button className="gold" onClick={() => download('GET', `/firm/sanctions/screenings/${d.id}/report.pdf`, undefined, 'screening-report.pdf').catch(setError)}>Export PDF report</button>
+        </div>
       </div>
       <p className="muted small">Screened {fmt(d.runAt)} by {d.runBy} ({label(d.trigger)}) · potential-match threshold {d.thresholdPct}%, lowest score shown {d.floorPct}%.</p>
       <div className="notice info">{SIMILARITY_NOTE}</div>
@@ -109,7 +112,46 @@ export function ScreeningResult({ d, canDecide, onChanged }: { d: any; canDecide
       <p className="muted small">Shown so that nothing the search found is hidden. A reviewer may still record a decision on any of them.</p>
       {below.length === 0 && <div className="muted">None between {d.floorPct}% and {d.thresholdPct - 1}%.</div>}
       {below.map(hitCard)}
+      {d.adverseMedia && <AdverseMedia m={d.adverseMedia} canDecide={canDecide} onChanged={onChanged} />}
     </div>
+  );
+}
+
+function AdverseMedia({ m, canDecide, onChanged }: { m: any; canDecide: boolean; onChanged: (d: any) => void }) {
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<unknown>(null);
+  const decide = async (decision: 'TRUE_MATCH' | 'FALSE_MATCH') => {
+    setError(null);
+    if (reason.trim().length < 3) { setError(new Error('Write a reason for your decision (at least 3 characters).')); return; }
+    if (!window.confirm(`Record the adverse-media findings as a ${decision === 'TRUE_MATCH' ? 'TRUE' : 'FALSE'} match? A decision cannot be changed afterwards.`)) return;
+    try { onChanged(await api('POST', `/firm/sanctions/adverse-media/${m.id}/decision`, { decision, reason: reason.trim() })); } catch (e) { setError(e); }
+  };
+  const badge = m.status === 'NOT_CONFIGURED' ? <span className="badge NOT_IMPLEMENTED">NOT PERFORMED</span> : m.status === 'FAILED' ? <span className="badge REJECTED">FAILED</span>
+    : m.status === 'CLEAR' ? <span className="badge ACTIVE">Nothing found</span> : <span className="badge RETURNED">Findings to review</span>;
+  return (
+    <>
+      <h3>Public-domain adverse media {badge}</h3>
+      <p className="muted small">Web search for financial crime, money laundering, fraud, corruption, sanctions and similar news. {m.model ? `Searched ${fmt(m.runAt)} by ${m.model}.` : ''} The results are leads to be read by a person, not proof.</p>
+      {m.status === 'NOT_CONFIGURED' && <div className="notice warn">{m.summary}</div>}
+      {m.status === 'FAILED' && <div className="notice bad">{m.summary}</div>}
+      {m.status === 'CLEAR' && <div className="notice ok">{m.summary}</div>}
+      {m.findings.map((f: any, i: number) => (
+        <div className="item" key={i}>
+          <b>{f.headline}</b> {f.topic && <span className="chip hit">{f.topic}</span>}
+          <div className="small muted">{f.source}{f.date ? ` · ${f.date}` : ''} · <a href={f.url} target="_blank" rel="noreferrer noopener">{f.url}</a></div>
+          {f.excerpt && <div className="small" style={{ marginTop: 4 }}>{f.excerpt}</div>}
+        </div>
+      ))}
+      <ErrorNote error={error} />
+      {m.status === 'POTENTIAL_ADVERSE' && (m.decision ? (
+        <div className={`notice ${m.decision.decision === 'TRUE_MATCH' ? 'bad' : 'ok'}`}><b>{m.decision.decision === 'TRUE_MATCH' ? 'True match' : 'False match'}</b> — decided by {m.decision.by} on {fmt(m.decision.at)}<div style={{ whiteSpace: 'pre-wrap' }}>{m.decision.reason}</div></div>
+      ) : canDecide ? (
+        <div className="stack">
+          <label className="f">Reason for your decision <span className="req">*</span><textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={2000} /></label>
+          <div className="row"><button className="danger" onClick={() => decide('TRUE_MATCH')}>True match</button><button className="ok" onClick={() => decide('FALSE_MATCH')}>False match</button></div>
+        </div>
+      ) : <div className="muted small">Waiting for a Compliance Officer decision.</div>)}
+    </>
   );
 }
 
@@ -138,7 +180,7 @@ export function SanctionsPage() {
   }, [enabled, filter]);
   useEffect(() => { load(); }, [load]);
 
-  const head = <div className="head"><div><h1>M02 · Sanctions screening</h1><div className="muted">Search a name against the official sanctions lists. A reviewer records the final true or false match.</div></div></div>;
+  const head = <div className="head"><div><h1>Screening</h1><div className="muted">Type a name, run the screening, and read the result below. Lists: UN, UAE, OFAC, EU and UK, plus public adverse media. A reviewer records the final true or false match.</div></div></div>;
   if (!enabled) return <>{head}<div className="notice info">This module is not enabled for your firm.</div></>;
   if (!st) return <>{head}<ErrorNote error={error} /></>;
 
@@ -154,14 +196,14 @@ export function SanctionsPage() {
   return (
     <>
       {head}
-      <ListStatus lists={st.lists} jobs={st.jobs} />
       {st.pendingReview > 0 && (
         <div className="notice warn">{st.pendingReview} screening(s) have a potential match waiting for a decision. <button className="link" onClick={() => setFilter({ ...filter, status: 'PENDING_REVIEW' })}>Show them</button></div>
       )}
+      {st.ai && !st.ai.configured && <div className="notice warn"><b>Adverse-media search is switched off.</b> {st.ai.note} The list screening still works.</div>}
       <ErrorNote error={error} />
       {st.canScreen && (
         <form className="card" onSubmit={search}>
-          <h2>Screen a name</h2>
+          <h2>Run a screening</h2>
           <div className="grid3">
             <label className="f">Full name <span className="req">*</span>
               <input type="text" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} minLength={2} maxLength={200} required /></label>
@@ -170,11 +212,12 @@ export function SanctionsPage() {
             <label className="f">Year of birth <span className="help">Optional. Only used to help you compare.</span>
               <input type="number" min={1900} max={new Date().getFullYear()} value={form.birthYear} onChange={(e) => setForm({ ...form, birthYear: e.target.value })} /></label>
           </div>
-          <div className="row" style={{ marginTop: 12 }}><button className="primary" disabled={busy}>{busy ? 'Screening…' : 'Screen'}</button></div>
+          <div className="row" style={{ marginTop: 12 }}><button className="primary" disabled={busy}>{busy ? 'Screening… (adverse media can take a minute)' : 'Run screening'}</button></div>
           <p className="muted small" style={{ marginBottom: 0 }}>Searches are recorded with the date, time, list versions and who ran them. {SIMILARITY_NOTE}</p>
         </form>
       )}
       {result && <ScreeningResult d={result} canDecide={st.canDecide} onChanged={(d) => { setResult(d); load(); }} />}
+      <ListStatus lists={st.lists} jobs={st.jobs} />
 
       <div className="card">
         <h2>Screening history <span className="muted small">{list.total}</span></h2>
@@ -188,7 +231,7 @@ export function SanctionsPage() {
           <thead><tr><th>When</th><th>Name</th><th>Customer</th><th>How</th><th>By</th><th>Potential</th><th>Result</th></tr></thead>
           <tbody>
             {list.items.map((s: any) => (
-              <tr key={s.id} className="click" onClick={() => nav(`/sanctions/screenings/${s.id}`)}>
+              <tr key={s.id} className="click" onClick={() => nav(`/screening/results/${s.id}`)}>
                 <td className="nowrap">{fmt(s.runAt)}</td><td>{s.subjectName}</td><td>{s.customerNumber ?? '—'}</td>
                 <td>{label(s.trigger)}</td><td>{s.runBy}</td><td>{s.potential}{s.belowThreshold ? <span className="muted small"> (+{s.belowThreshold} below)</span> : null}</td><td><StatusBadge s={s.status} /></td>
               </tr>
@@ -213,7 +256,7 @@ export function ScreeningPage() {
   }, [id]);
   return (
     <>
-      <div className="head"><div><div className="small"><Link to="/sanctions">Sanctions screening</Link> /</div><h1>Screening result</h1></div></div>
+      <div className="head"><div><div className="small"><Link to="/screening">Screening</Link> /</div><h1>Screening result</h1></div></div>
       <ErrorNote error={error} />
       {d && <ScreeningResult d={d} canDecide={canDecide} onChanged={setD} />}
     </>
@@ -238,14 +281,14 @@ export function CaseScreeningCard({ customerId, customerNumber }: { customerId: 
   };
   return (
     <div className="card">
-      <h2>Sanctions screening</h2>
+      <h2>Screening</h2>
       <ErrorNote error={error} />
       {!latest && data && <div className="notice warn" style={{ marginBottom: 8 }}><b>Not screened.</b> This case has no sanctions screening yet.</div>}
       {latest && (
         <p style={{ marginTop: 0 }}>
           <StatusBadge s={latest.status} /> <span className="small muted">screened {fmt(latest.runAt)} · {label(latest.trigger)}</span>
           {latest.listsMissing.length > 0 && <div className="small muted">Lists not covered: {latest.listsMissing.map((s: string) => SOURCE_TEXT[s]).join(', ')}</div>}
-          <Link to={`/sanctions/screenings/${latest.id}`}>Open result</Link>
+          <Link to={`/screening/results/${latest.id}`}>Open result</Link>
         </p>
       )}
       <div className="row">{canScreen && <button onClick={run} disabled={busy}>{busy ? 'Screening…' : latest ? 'Screen again now' : 'Screen this customer'}</button>}</div>
@@ -274,7 +317,7 @@ export function MasterSanctionsPage() {
       {msg && <div className="notice ok">{msg}</div>}
       {d && <ListStatus lists={d.lists} jobs={d.jobs} />}
       <div className="card"><div className="row"><button className="primary" onClick={refresh} disabled={busy}>{busy ? 'Checking…' : 'Check the lists now'}</button></div>
-        <p className="muted small" style={{ marginBottom: 0 }}>While it is running, the application checks the UN site and the UAE EOCN site every hour by itself and stores a new version of a list only when its content changed.</p></div>
+        <p className="muted small" style={{ marginBottom: 0 }}>While it is running, the application checks the UN, UAE EOCN, OFAC, EU and UK sources every hour by itself and stores a new version of a list only when its content changed.</p></div>
       {d && (
         <div className="card">
           <h2>Recent list checks</h2>

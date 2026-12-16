@@ -4,9 +4,10 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, api, fmt, label } from '../api';
 import type { TemplateDefinition } from '../api';
 import { ErrorNote, useSession } from '../App';
-import { FormRenderer } from '../components/FormRenderer';
-import { CaseScreeningCard } from './Sanctions';
-import { CaseRiskCard } from './Risk';
+import { FormRenderer, newItemId } from '../components/FormRenderer';
+import { Organogram } from '../components/Organogram';
+import { ScreeningResult } from './Sanctions';
+import { AssessmentView, CaseRiskCard } from './Risk';
 import type { Answers, ErrorMap } from '../components/FormRenderer';
 
 const kb = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
@@ -27,7 +28,8 @@ export function CddDetail() {
   const { id } = useParams();
   const [params, setParams] = useSearchParams();
   const revisionId = params.get('revisionId');
-  const { meta } = useSession();
+  const { meta, modules, me } = useSession();
+  const has = (m: string) => !!modules.find((x) => x.id === m)?.enabled;
   const [d, setD] = useState<any>(null);
   const [answers, setAnswers] = useState<Answers>({});
   const [dirty, setDirty] = useState(false);
@@ -38,7 +40,12 @@ export function CddDetail() {
   const [submitComment, setSubmitComment] = useState('');
   const [note, setNote] = useState('');
   const [history, setHistory] = useState<any[] | null>(null);
-  const [upload, setUpload] = useState({ categoryId: '', partyRef: '', documentDate: '' });
+  const [upload, setUpload] = useState({ categoryId: '', docType: '', partyRef: '', documentDate: '' });
+  const [hints, setHints] = useState<Record<string, { confidence: number; warnings: string[]; source: string; verified: boolean }>>({});
+  const [fill, setFill] = useState<any>(null);
+  const [screen, setScreen] = useState<any>(null);
+  const [risk, setRisk] = useState<any>(null);
+  const [busy, setBusy] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
   const apply = useCallback((detail: any) => {
@@ -66,7 +73,7 @@ export function CddDetail() {
     } catch (e) { fail(e); return null; }
   };
 
-  if (!d) return error ? <><ErrorNote error={error} /><Link to="/cdd">Back to dashboard</Link></> : <div className="muted">Loading…</div>;
+  if (!d) return error ? <><ErrorNote error={error} /><Link to="/cdd">Back to Onboarding</Link></> : <div className="muted">Loading…</div>;
 
   const { customer: c, revision: rev, permissions: p } = d;
   const def: TemplateDefinition = rev.template.definition;
@@ -97,11 +104,68 @@ export function CddDetail() {
     if (dirty && !(await saveDraft())) return;
     const form = new FormData();
     form.set('categoryId', upload.categoryId);
+    if (upload.docType) form.set('docType', upload.docType);
     if (upload.partyRef) form.set('partyRef', upload.partyRef);
     if (upload.documentDate) form.set('documentDate', upload.documentDate);
     form.set('file', file);
     const r = await run(() => api('POST', `${base}/documents`, form), 'Document attached.');
-    if (r && fileRef.current) { fileRef.current.value = ''; setUpload({ categoryId: '', partyRef: '', documentDate: '' }); }
+    if (r && fileRef.current) { fileRef.current.value = ''; setUpload({ categoryId: '', docType: '', partyRef: '', documentDate: '' }); }
+  };
+  const typesOf = (cid: string) => meta.docCategories?.find((x) => x.id === cid)?.types ?? [];
+  const typeLabel = (cid: string, t: string | null) => (t ? typesOf(cid).find((x) => x.id === t)?.label ?? t : '');
+
+  /** Reads the attached identity and company documents and fills EMPTY fields only; every value stays editable. */
+  const autofill = async () => {
+    setError(null); setMsg(''); setBusy('fill');
+    try {
+      if (dirty && !(await saveDraft())) return;
+      const r = await api('POST', `${base}/autofill`, {});
+      const next: Answers = JSON.parse(JSON.stringify(answers));
+      const newHints: typeof hints = {}; let filled = 0; let kept = 0;
+      for (const sg of r.suggestions) {
+        const cur = next[sg.sectionId]?.[sg.fieldId];
+        if (cur !== undefined && cur !== null && cur !== '') { kept++; continue; }
+        next[sg.sectionId] = { ...(next[sg.sectionId] ?? {}), [sg.fieldId]: sg.value };
+        newHints[`${sg.sectionId}.${sg.fieldId}`] = { confidence: sg.confidence, warnings: sg.warnings, source: sg.source, verified: sg.verifiedByMrz };
+        filled++;
+      }
+      let added = 0;
+      const partySection = def.sections.find((x) => x.repeatable && x.fields.some((f) => f.dataRole === 'PARTY_NAME'));
+      if (partySection && r.parties.length) {
+        const nameF = partySection.fields.find((f) => f.dataRole === 'PARTY_NAME')!.id;
+        const pctF = partySection.fields.find((f) => f.riskRole === 'PARTY_PERCENT')?.id;
+        const natF = partySection.fields.find((f) => f.riskRole === 'PARTY_NATIONALITY')?.id;
+        const existing: any[] = (Array.isArray(next[partySection.id]) ? next[partySection.id] : []).filter((it: any) => it && Object.keys(it).some((k) => k !== '_id' && it[k] !== '' && it[k] != null));
+        for (const p of r.parties) {
+          if (existing.some((it) => String(it[nameF] ?? '').toLowerCase() === p.name.toLowerCase())) continue;
+          const item: any = { _id: newItemId(), [nameF]: p.name };
+          if (pctF && p.percent !== null) item[pctF] = p.percent;
+          if (natF && p.nationality) item[natF] = p.nationality;
+          if (!item.party_role && partySection.fields.some((f) => f.id === 'party_role')) item.party_role = p.percent !== null && p.percent >= 25 ? 'ubo' : 'shareholder';
+          existing.push(item); added++;
+        }
+        next[partySection.id] = existing;
+      }
+      setAnswers(next); setDirty(true); setHints(newHints); setFill(r);
+      setMsg(`Filled ${filled} field(s)${added ? ` and added ${added} owner(s)` : ''} from the documents${kept ? `; ${kept} field(s) you had already filled were left alone` : ''}. Check every highlighted value against the document, then save.`);
+    } catch (e) { fail(e); } finally { setBusy(''); }
+  };
+  const runScreening = async () => {
+    setError(null); setMsg(''); setBusy('screen');
+    try {
+      if (dirty && !(await saveDraft())) return;
+      const r = await api('POST', '/firm/sanctions/screen-customer', { customerId: c.id });
+      setScreen(r);
+    } catch (e) { fail(e); } finally { setBusy(''); }
+  };
+  const runRisk = async () => {
+    setError(null); setMsg(''); setBusy('risk');
+    try {
+      if (dirty && !(await saveDraft())) return;
+      const r = await api('POST', `/firm/risk/customers/${c.id}/assess`, {});
+      setRisk(r);
+      if (!r.created) setMsg('Nothing has changed since the last assessment, so the result below is the current one.');
+    } catch (e) { fail(e); } finally { setBusy(''); }
   };
   const decide = (action: 'approve' | 'return' | 'reject') => {
     const text = { approve: 'Approve this revision?', return: 'Return this record to the maker for amendment?', reject: 'Reject this record? Rejection is final.' }[action];
@@ -113,7 +177,7 @@ export function CddDetail() {
     <>
       <div className="head">
         <div>
-          <div className="small"><Link to="/cdd">CDD dashboard</Link> /</div>
+          <div className="crumbs"><Link to="/cdd">Onboarding</Link> /</div>
           <h1>{c.customerNumber}{c.displayLabel ? ` · ${c.displayLabel}` : ''}</h1>
           <span className={`badge ${c.status}`}>{label(c.status)}</span>{' '}
           <span className="muted">{label(c.customerType)} · revision {rev.revisionNo}{rev.isCurrent ? '' : ' (earlier revision, read-only)'} · {rev.template.name} v{rev.template.version}</span>
@@ -153,7 +217,7 @@ export function CddDetail() {
         <div>
           <div className="card">
             <FormRenderer definition={def} answers={editing ? answers : rev.answers} readOnly={!editing} errors={fieldErrors} countries={meta.countries}
-              documents={d.documents} onChange={(a) => { setAnswers(a); setDirty(true); setMsg(''); }} />
+              documents={d.documents} hints={hints} onChange={(a) => { setAnswers(a); setDirty(true); setMsg(''); }} />
           </div>
 
           <div className="card">
@@ -166,7 +230,7 @@ export function CddDetail() {
                 {d.documents.map((doc: any) => (
                   <tr key={doc.id}>
                     <td style={{ wordBreak: 'break-word' }}>{doc.fileName}<div className="muted small">{kb(doc.sizeBytes)}{doc.documentDate ? ` · dated ${doc.documentDate}` : ''} · SHA-256 {doc.sha256.slice(0, 12)}…</div></td>
-                    <td>{catLabel(doc.categoryId)}</td>
+                    <td>{catLabel(doc.categoryId)}{doc.docType ? <div className="muted small">{typeLabel(doc.categoryId, doc.docType)}</div> : null}</td>
                     <td>{partyName(doc.partyRef)}</td>
                     <td className="small">{doc.uploadedBy}<div className="muted">{fmt(doc.uploadedAt)}</div></td>
                     <td>{doc.available ? <span className="badge APPROVED">Available</span> : <span className="badge REJECTED">File missing</span>}</td>
@@ -183,12 +247,18 @@ export function CddDetail() {
             <p className="muted small">Documents cannot be removed once the case has been submitted; after a return you can only add more. Required categories: {categories.filter((x) => x.required).map((x) => x.label).join(', ') || 'none'}.</p>
             {editing && (
               <form className="section" onSubmit={attach}>
-                <h3>Attach a document</h3>
+                <h3>Upload a document</h3>
                 <div className="grid3">
                   <label className="f">Category <span className="req">*</span>
-                    <select value={upload.categoryId} onChange={(e) => setUpload({ ...upload, categoryId: e.target.value })} required>
+                    <select value={upload.categoryId} onChange={(e) => setUpload({ ...upload, categoryId: e.target.value, docType: '' })} required>
                       <option value="">Select…</option>{categories.map((x) => <option key={x.id} value={x.id}>{x.label}{x.required ? ' (required)' : ''}</option>)}
                     </select></label>
+                  {typesOf(upload.categoryId).length > 0 && (
+                    <label className="f">Type of document <span className="req">*</span>
+                      <select value={upload.docType} onChange={(e) => setUpload({ ...upload, docType: e.target.value })} required>
+                        <option value="">Select…</option>{typesOf(upload.categoryId).map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+                      </select></label>
+                  )}
                   <label className="f">Related party
                     <select value={upload.partyRef} onChange={(e) => setUpload({ ...upload, partyRef: e.target.value })}>
                       <option value="">The customer</option>{parties.map((x) => <option key={x.ref} value={x.ref}>{x.name}</option>)}
@@ -198,15 +268,41 @@ export function CddDetail() {
                 <div className="row" style={{ marginTop: 10 }}>
                   <input type="file" ref={fileRef} accept={meta.upload.extensions.join(',')} required style={{ flex: 1 }}
                     onDragOver={(e) => e.preventDefault()} />
-                  <button className="primary">Attach</button>
+                  <button className="primary">Upload</button>
                 </div>
                 <div className="muted small">Choose a file or drop it on the control. Accepted: {meta.upload.extensions.join(', ')} up to {kb(meta.upload.maxBytes)}. Files are not scanned for malware in this prototype.</div>
               </form>
             )}
           </div>
 
-          {c.status !== 'DRAFT' || c.displayLabel ? <CaseScreeningCard customerId={c.id} customerNumber={c.customerNumber} /> : null}
+          {editing && me.roles.includes('CDD_MAKER') && has('M16') && (
+            <div className="card checks-card">
+              <h2>Fill from the documents</h2>
+              <p className="muted small">Reads the identity and company documents you uploaded and fills the <b>empty</b> fields: name as per passport, date of birth, passport and ID numbers and dates, place of birth, nationality, company name, owners with their percentage and the ownership structure. Passport numbers and dates are checked against the passport's own check digits. Nothing is final: every value stays editable, and anything the reader was unsure about is marked.</p>
+              <button className="primary" onClick={autofill} disabled={busy === 'fill' || d.documents.length === 0}>{busy === 'fill' ? 'Reading the documents…' : 'Fill from documents'}</button>
+              {d.documents.length === 0 && <span className="muted small"> Upload a document first.</span>}
+              {fill && fill.links.length > 0 && <><h3 style={{ marginTop: 16 }}>Ownership structure found in the documents</h3><Organogram links={fill.links} /></>}
+              {fill && fill.warnings.map((w: string, i: number) => <div className="hint warn" key={i}>⚠ {w}</div>)}
+            </div>
+          )}
 
+          {rev.isCurrent && has('M02') && p.canEdit && (
+            <div className="card checks-card">
+              <h2>Screening</h2>
+              <p className="muted small">Checks the customer's name and the owners against the UN, UAE, OFAC, EU and UK lists, and searches public adverse media for financial crime and sanctions.</p>
+              <button className="primary" onClick={runScreening} disabled={busy === 'screen'}>{busy === 'screen' ? 'Screening… (can take a minute)' : 'Run Screening'}</button>
+              {screen && <div style={{ marginTop: 14 }}><ScreeningResult d={screen} canDecide={false} onChanged={setScreen} /></div>}
+            </div>
+          )}
+
+          {rev.isCurrent && has('M03') && p.canEdit && (
+            <div className="card checks-card">
+              <h2>Risk assessment</h2>
+              <p className="muted small">Rates this customer Low, Medium, High or Restricted from the answers on this page, the country risk table, payment mode, currency and the screening result. Before submission this is a preview; the official rating is made when the case is submitted.</p>
+              <button className="primary" onClick={runRisk} disabled={busy === 'risk'}>{busy === 'risk' ? 'Assessing…' : 'Run Risk Assessment'}</button>
+              {risk && <div style={{ marginTop: 14 }}><AssessmentView a={risk} canAssess={false} /></div>}
+            </div>
+          )}
 
           {p.canSubmit && rev.isCurrent && (
             <div className="card">

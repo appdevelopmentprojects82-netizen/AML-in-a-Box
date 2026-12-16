@@ -10,9 +10,23 @@ const RISK_ROLE_LABEL: Record<string, string> = {
   NATIONALITY: 'Nationality (first / only)', SECOND_NATIONALITY: 'Second nationality (dual nationals)', RESIDENCE_COUNTRY: 'Country of residence',
   INCOME_TYPE: 'Source of income (salaried / self-employed)', SANCTIONED_FLOWS: 'Earns or remits money to/from a sanctioned country',
   PEP: 'Politically exposed person (PEP)', ADVERSE_NEWS: 'Adverse news about the customer', CASH_USE: 'Will use cash for part or all of the amount',
+  PAYMENT_MODE: 'Mode of payment (options: cash, bank_transfer, cheque, card, virtual_asset, other)', CURRENCY: 'Currency of the payment', ORIGIN_BANK: 'Bank the money comes from',
+  ORIGIN_COUNTRY: 'Country the money comes from', SANCTIONED_REGION: 'Involves a sanctioned region of Ukraine (Crimea, Donetsk, Luhansk…)',
+};
+const DATA_ROLE_LABEL: Record<string, string> = {
+  FULL_NAME: 'Full name (as in the passport)', DATE_OF_BIRTH: 'Date of birth', PLACE_OF_BIRTH: 'Place of birth', PASSPORT_NUMBER: 'Passport number', PASSPORT_ISSUE_DATE: 'Passport issue date',
+  PASSPORT_EXPIRY_DATE: 'Passport expiry date', NATIONAL_ID_NUMBER: 'National ID number (no dashes)', NATIONAL_ID_ISSUE_DATE: 'National ID issue date', NATIONAL_ID_EXPIRY_DATE: 'National ID expiry date',
+  COMPANY_NAME: 'Company name', LICENCE_NUMBER: 'Licence / registration number', INCORPORATION_DATE: 'Incorporation date', BUSINESS_ACTIVITY: 'Business activity', ADDRESS: 'Address',
+  OCCUPATION: 'Occupation', PHONE: 'Phone number', EMAIL: 'E-mail address', OWNERSHIP_STRUCTURE: 'Ownership structure (text)', PARTY_NAME: 'Owner / related party name',
+};
+const DATA_ROLE_FOR_TYPE: Record<string, string[]> = {
+  text: ['FULL_NAME', 'PLACE_OF_BIRTH', 'PASSPORT_NUMBER', 'NATIONAL_ID_NUMBER', 'COMPANY_NAME', 'LICENCE_NUMBER', 'OCCUPATION', 'PHONE', 'EMAIL', 'PARTY_NAME'],
+  longtext: ['ADDRESS', 'BUSINESS_ACTIVITY', 'OWNERSHIP_STRUCTURE'],
+  date: ['DATE_OF_BIRTH', 'PASSPORT_ISSUE_DATE', 'PASSPORT_EXPIRY_DATE', 'NATIONAL_ID_ISSUE_DATE', 'NATIONAL_ID_EXPIRY_DATE', 'INCORPORATION_DATE'],
 };
 const RISK_ROLE_FOR_TYPE: Record<string, string[]> = {
-  country: ['NATIONALITY', 'SECOND_NATIONALITY', 'RESIDENCE_COUNTRY'], select: ['INCOME_TYPE'], yesno: ['SANCTIONED_FLOWS', 'PEP', 'ADVERSE_NEWS', 'CASH_USE'],
+  country: ['NATIONALITY', 'SECOND_NATIONALITY', 'RESIDENCE_COUNTRY', 'ORIGIN_COUNTRY'], select: ['INCOME_TYPE', 'PAYMENT_MODE'], yesno: ['SANCTIONED_FLOWS', 'PEP', 'ADVERSE_NEWS', 'CASH_USE', 'SANCTIONED_REGION'],
+  currency: ['CURRENCY'], text: ['ORIGIN_BANK'],
 };
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^(\d)/, 'f_$1').slice(0, 40) || 'item';
 const unique = (base: string, taken: string[]) => {
@@ -86,6 +100,17 @@ function FieldEditor({ f, published, types, repeatable, onChange, onMove, onDele
                 {RISK_ROLE_FOR_TYPE[f.type].map((r) => <option key={r} value={r}>{RISK_ROLE_LABEL[r]}</option>)}
               </select></label>
           )}
+          {DATA_ROLE_FOR_TYPE[f.type] && (
+            <label className="f" style={{ gridColumn: '1 / -1' }}>What this field holds (used to fill it from documents, in the 360 Database and in SAR/STR reports)
+              <select value={f.dataRole ?? ''} onChange={(e) => onChange({ ...f, dataRole: e.target.value || undefined })}>
+                <option value="">Nothing special</option>
+                {DATA_ROLE_FOR_TYPE[f.type].filter((r) => repeatable === (r === 'PARTY_NAME')).map((r) => <option key={r} value={r}>{DATA_ROLE_LABEL[r]}</option>)}
+              </select></label>
+          )}
+          <label className="f">Show only when the field with this ID …<input type="text" value={f.showIf?.fieldId ?? ''} placeholder="e.g. business_sector"
+            onChange={(e) => onChange({ ...f, showIf: e.target.value || f.showIf?.equals ? { fieldId: e.target.value, equals: f.showIf?.equals ?? '' } : undefined })} /></label>
+          <label className="f">… has this value<input type="text" value={f.showIf?.equals ?? ''} placeholder="e.g. real_estate"
+            onChange={(e) => onChange({ ...f, showIf: f.showIf?.fieldId || e.target.value ? { fieldId: f.showIf?.fieldId ?? '', equals: e.target.value } : undefined })} /></label>
           <div style={{ gridColumn: '1 / -1' }}>
             {f.type === 'text' && !repeatable && (
               <label className="check"><input type="checkbox" checked={!!f.showInList} onChange={(e) => onChange({ ...f, showInList: e.target.checked || undefined })} />Show in CDD list and make searchable</label>

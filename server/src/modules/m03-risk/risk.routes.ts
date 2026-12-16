@@ -9,6 +9,11 @@ import { getCddRiskInputsV1, listCddReportRowsV1, visibleCddCustomersV1 } from '
 import { assessmentDto, latestAssessments, runAssessment, summaryDto } from './assessments.ts';
 import { RATINGS } from './engine.ts';
 import { stepsText } from '../../platform/routing.ts';
+import multer from 'multer';
+import { all as allRows, now as nowIso, run as runSql, tx as inTx, newId } from '../../platform/db.ts';
+import { audit } from '../../platform/audit.ts';
+import { bad } from '../../platform/http.ts';
+import { countryRiskStatus, importCountryRisk, refreshCountryRiskFeed } from './country-risk.ts';
 import { DEFAULT_ROUTES, ROUTE_KEYS, countryName, resetRules, routeRulesFor, rulesFor, saveRouteRules, saveRules, FATF_SNAPSHOT } from './rules.ts';
 import type { RouteKey } from './rules.ts';
 
@@ -56,7 +61,7 @@ export function riskRoutes(deps: Deps): Router {
   const { db } = deps;
   const r = Router();
   r.use(requireRole('CDD_MAKER', 'CDD_CHECKER', 'BUSINESS_HEAD', 'COMPLIANCE_OFFICER', 'READ_ONLY_AUDITOR'));
-  const assessors = requireRole('CDD_CHECKER', 'BUSINESS_HEAD', 'COMPLIANCE_OFFICER');
+  const assessors = requireRole('CDD_MAKER', 'CDD_CHECKER', 'BUSINESS_HEAD', 'COMPLIANCE_OFFICER');
   const nameOf = (orgId: string) => {
     const m = new Map<string, string>(all(db, 'SELECT id, display_name FROM users WHERE org_id = ?', orgId).map((u) => [u.id, u.display_name]));
     return (id: string) => m.get(id) ?? 'user';
@@ -74,11 +79,11 @@ export function riskRoutes(deps: Deps): Router {
     const orgId = tenantOf(res);
     const rows = latestAssessments(db, orgId).filter((a) => visible(res, a.customer_id));
     const counts: Record<string, number> = Object.fromEntries([...RATINGS, 'INCOMPLETE'].map((k) => [k, 0]));
-    for (const a of rows) counts[a.status === 'INCOMPLETE' ? 'INCOMPLETE' : a.overall]++;
+    for (const a of rows) { const k = a.status === 'INCOMPLETE' ? 'INCOMPLETE' : a.overall === 'PROHIBITED' ? 'RESTRICTED' : a.overall; counts[k] = (counts[k] ?? 0) + 1; }
     const assessed = new Set(rows.map((a) => a.customer_id));
     const approvedNotAssessed = listCddReportRowsV1(db, orgId).filter((c) => c.status === 'APPROVED' && visible(res, c.customerId) && !assessed.has(c.customerId)).length;
     res.json({
-      counts, approvedNotAssessed, rules: rulesDto(orgId), canAssess: currentUser(res).roles.some((x) => ['CDD_CHECKER', 'BUSINESS_HEAD', 'COMPLIANCE_OFFICER'].includes(x)),
+      counts, approvedNotAssessed, rules: rulesDto(orgId), canAssess: currentUser(res).roles.some((x) => ['CDD_MAKER', 'CDD_CHECKER', 'BUSINESS_HEAD', 'COMPLIANCE_OFFICER'].includes(x)), countryRisk: countryRiskStatus(db),
       routes: Object.fromEntries(ROUTE_KEYS.map((k) => [k, stepsText(routeRulesFor(db, orgId)[k], roleLabel)])),
       fatfSnapshotDate: FATF_SNAPSHOT.asOf,
     });
@@ -124,8 +129,13 @@ export function riskRoutes(deps: Deps): Router {
     const orgId = tenantOf(res);
     const customerId = String(req.params.customerId);
     if (!visible(res, customerId)) throw notFound();
-    const out = runAssessment(db, orgId, customerId, 'MANUAL', currentUser(res));
-    if (!out) throw conflict('NOT_SUBMITTED', 'The customer has no CDD that was submitted for approval yet. A risk assessment uses the submitted or approved CDD.');
+    // A case still being prepared is assessed from its current draft (a preview, labelled as such); otherwise from the submitted or approved CDD.
+    const cdd = getCddRiskInputsV1(db, orgId, customerId);
+    if (!cdd) throw notFound();
+    const draft = ['DRAFT', 'AMENDMENT_DRAFT', 'RETURNED_FOR_AMENDMENT'].includes(cdd.status);
+    const draftRev = draft ? one(db, 'SELECT current_revision_id AS id FROM cdd_customers WHERE id = ? AND org_id = ?', customerId, orgId)?.id : undefined;
+    const out = runAssessment(db, orgId, customerId, 'MANUAL', currentUser(res), draftRev ? { revisionId: draftRev } : {});
+    if (!out) throw conflict('NOT_SUBMITTED', 'There is nothing to assess yet: fill in the CDD form and save it first.');
     const a = one(db, 'SELECT * FROM m03_assessments WHERE id = ?', out.id);
     res.status(out.created ? 201 : 200).json({ created: out.created, ...assessmentDto(a, nameOf(orgId)) });
   });
@@ -148,6 +158,51 @@ export function masterRiskRouteRoutes(deps: Deps): Router {
     const orgId = orgIdOf(req);
     saveRouteRules(db, currentUser(res), orgId, req.body?.routes ?? {});
     res.json(view(orgId));
+  });
+  return r;
+}
+
+/** Vendor side: the global country-risk table, the currency rules and the sanctioned-bank list. Configuration only. */
+export function masterCountryRiskRoutes(deps: Deps): Router {
+  const { db } = deps;
+  const r = Router();
+  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1 } });
+  r.get('/', (_req, res) => res.json(countryRiskStatus(db)));
+  r.get('/log', (_req, res) => res.json(allRows(db, 'SELECT * FROM m03_country_risk_log ORDER BY at DESC, rowid DESC LIMIT 30')));
+  r.get('/ratings', (_req, res) => res.json(allRows(db, 'SELECT country_code, rating FROM m03_country_risk ORDER BY country_code').map((x) => ({ code: x.country_code, name: countryName(x.country_code), rating: x.rating }))));
+  r.post('/upload', upload.single('file'), (req, res) => {
+    if (!req.file) throw bad('Choose a CSV file with two columns: country and rating (Low, Medium or High)');
+    const source = typeof req.body?.source === 'string' && req.body.source.trim() ? req.body.source.trim().slice(0, 120) : 'Uploaded country-risk file';
+    const out = importCountryRisk(db, req.file.buffer.toString('utf8'), source, 'UPLOAD', currentUser(res));
+    res.json({ ...out, status: countryRiskStatus(db) });
+  });
+  r.post('/refresh', async (_req, res) => { const out = await refreshCountryRiskFeed(db); res.json({ ...out, status: countryRiskStatus(db) }); });
+
+  r.get('/policy', (_req, res) => res.json({
+    currencyRules: allRows(db, 'SELECT * FROM m03_currency_rules ORDER BY country_code, currency').map((c) => ({ country: c.country_code, countryName: countryName(c.country_code), currency: c.currency, rating: c.rating, note: c.note })),
+    banks: allRows(db, 'SELECT * FROM m03_sanctioned_banks ORDER BY country_code, name').map((b) => ({ id: b.id, name: b.name, country: b.country_code, note: b.note, active: !!b.active })),
+  }));
+  r.put('/policy', (req, res) => {
+    const actor = currentUser(res);
+    const rulesIn: any[] = Array.isArray(req.body?.currencyRules) ? req.body.currencyRules : [];
+    const banksIn: any[] = Array.isArray(req.body?.banks) ? req.body.banks : [];
+    if (rulesIn.length > 100 || banksIn.length > 500) throw bad('Too many entries');
+    inTx(db, () => {
+      runSql(db, 'DELETE FROM m03_currency_rules');
+      for (const c of rulesIn) {
+        const country = String(c?.country ?? '').toUpperCase(); const currency = String(c?.currency ?? '').toUpperCase();
+        if (!/^[A-Z]{2}$/.test(country) || !/^[A-Z]{3}$/.test(currency) || !['HIGH', 'RESTRICTED'].includes(c?.rating)) throw bad('Each currency rule needs a country code, a currency code and the rating High or Restricted');
+        runSql(db, 'INSERT OR REPLACE INTO m03_currency_rules (country_code, currency, rating, note) VALUES (?, ?, ?, ?)', country, currency, c.rating, String(c.note ?? '').slice(0, 300));
+      }
+      runSql(db, 'DELETE FROM m03_sanctioned_banks');
+      for (const b of banksIn) {
+        const name = String(b?.name ?? '').trim(); const country = String(b?.country ?? '').toUpperCase();
+        if (name.length < 2 || name.length > 120 || !/^[A-Z]{2}$/.test(country)) throw bad('Each bank needs a name and a country code');
+        runSql(db, 'INSERT INTO m03_sanctioned_banks (id, name, country_code, note, active) VALUES (?, ?, ?, ?, ?)', typeof b.id === 'string' && b.id ? b.id.slice(0, 60) : newId(), name, country, String(b.note ?? '').slice(0, 300), b.active === false ? 0 : 1);
+      }
+      audit(db, { orgId: null, actor, category: 'CONFIG', action: 'RISK_POLICY_CHANGED', objectType: 'RISK_POLICY', objectId: 'GLOBAL', details: { currencyRules: rulesIn.length, banks: banksIn.length, at: nowIso() } });
+    });
+    res.json({ ok: true });
   });
   return r;
 }

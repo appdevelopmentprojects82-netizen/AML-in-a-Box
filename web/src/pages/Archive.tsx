@@ -52,7 +52,7 @@ export function ArchivePage() {
   };
 
   const head = (
-    <div className="head"><div><h1>M10 · Document retention and archive</h1>
+    <div className="head"><div><h1>Document Archive</h1>
       <div className="muted">Encrypted copies of the evidence attached to approved CDD records, with retention dates and legal holds.</div></div></div>
   );
   if (!enabled) return <>{head}<div className="notice info">This module is not enabled for your firm. Nothing is copied to the archive while it is off.</div></>;

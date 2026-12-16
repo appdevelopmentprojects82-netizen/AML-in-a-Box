@@ -87,3 +87,22 @@ export function safeFileName(name: string): string {
   const base = name.replace(/^.*[\\/]/, '').replace(/[\u0000-\u001f\u007f"<>|:*?]/g, '_').trim();
   return (base || 'document').slice(-150);
 }
+
+/**
+ * Document categories and what each can hold. A document is uploaded by choosing a category and then its type.
+ * (Older forms use other category ids; for those the document type is optional.)
+ */
+export const DOC_CATEGORIES: { id: string; label: string; types: { id: string; label: string }[] }[] = [
+  { id: 'identity', label: 'Identity Documents', types: [
+    { id: 'passport', label: 'Passport' }, { id: 'emirates_id', label: 'Emirates ID' }, { id: 'national_id', label: 'National ID' },
+    { id: 'residence_visa', label: 'Residence Visa' }, { id: 'work_permit', label: 'Work Permit' }, { id: 'green_card', label: 'Green Card' } ] },
+  { id: 'incorporation', label: 'Company Incorporation Documents', types: [
+    { id: 'trade_license', label: 'Trade License' }, { id: 'certificate_of_incorporation', label: 'Certificate of Incorporation' },
+    { id: 'certificate_of_incumbency', label: 'Certificate of Incumbency' }, { id: 'good_standing_certificate', label: 'Good Standing Certificate' }, { id: 'moa_aoa', label: 'MoA & AoA' } ] },
+  { id: 'financial', label: 'Financial Statements', types: [
+    { id: 'bank_statement', label: 'Bank statement' }, { id: 'investment_portfolio', label: 'Investment portfolio' }, { id: 'shares_holding', label: 'Shares holding position' },
+    { id: 'company_financials', label: 'Company financials' }, { id: 'other_financial', label: 'Other financial statement' } ] },
+  { id: 'visit_reports', label: 'Client Visit Call Reports', types: [{ id: 'client_visit_report', label: 'Client visit report' }, { id: 'call_report', label: 'Call report' }] },
+  { id: 'misc', label: 'Miscellaneous', types: [{ id: 'other', label: 'Other document' }] },
+];
+export const docTypesOf = (categoryId: string) => DOC_CATEGORIES.find((c) => c.id === categoryId)?.types ?? null;

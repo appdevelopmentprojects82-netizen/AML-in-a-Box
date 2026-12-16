@@ -18,6 +18,17 @@ export interface ArchiveDeps extends Deps { archive: ArchiveStore }
 /** Reacts to CDD approvals. Does nothing for a firm without the M10 entitlement. */
 export function registerArchiveSubscriptions(deps: ArchiveDeps): void {
   const { db } = deps;
+  // A rejected onboarding record is archived just like an approved one, and kept indefinitely.
+  deps.events.on('cdd.rejected.v1', ({ orgId, revisionId }) => {
+    if (!isEntitled(db, orgId, 'M10')) return;
+    const result = runArchive(deps, orgId, { revisionId, trigger: 'AUTO_ON_REJECTION', actor: null });
+    if (result.failed > 0) {
+      for (const u of all(db, `SELECT DISTINCT u.id FROM users u JOIN user_roles ur ON ur.user_id = u.id
+                               WHERE u.org_id = ? AND u.status = 'ACTIVE' AND ur.role = 'COMPLIANCE_OFFICER'`, orgId)) {
+        notify(db, orgId, u.id, `${result.failed} document(s) of a rejected record could not be archived. Open the archive to retry.`, '/archive');
+      }
+    }
+  });
   deps.events.on('cdd.approved.v1', ({ orgId, revisionId }) => {
     if (!isEntitled(db, orgId, 'M10')) return;
     const result = runArchive(deps, orgId, { revisionId, trigger: 'AUTO_ON_APPROVAL', actor: null });
@@ -31,7 +42,7 @@ export function registerArchiveSubscriptions(deps: ArchiveDeps): void {
 }
 
 const runDto = (r: any, names: Map<string, string>) => ({
-  id: r.id, trigger: r.trigger_type, startedBy: r.started_by ? names.get(r.started_by) ?? 'user' : 'system (on approval)',
+  id: r.id, trigger: r.trigger_type, startedBy: r.started_by ? names.get(r.started_by) ?? 'user' : r.trigger_type === 'AUTO_ON_REJECTION' ? 'system (on rejection)' : 'system (on approval)',
   startedAt: r.started_at, finishedAt: r.finished_at, eligible: r.eligible, archived: r.archived,
   alreadyArchived: r.already_archived, failed: r.failed, failures: JSON.parse(r.failures),
 });

@@ -1,38 +1,78 @@
 /**
- * Customer risk rating rules, exactly as instructed by the owner on 22 Nov 2026. Pure functions: no database, no clock.
+ * Customer risk rating rules (version 2, owner instruction of 16 Dec 2026). Pure functions: no database, no clock.
  * Every rating comes with the reasons that produced it. Nothing is estimated: a missing answer makes the assessment
  * INCOMPLETE and no overall rating is shown.
  *
- *  Section 1  Customer information: nationality (dual: highest risk), residence, source of income -> highest factor.
- *  Section 2  Policy overrides: any triggered override gives RESTRICTED or PROHIBITED; otherwise LOW.
- *  Section 3  Overall: RESTRICTED / PROHIBITED from either section wins (the higher of the two);
- *             Section 1 HIGH with Section 2 LOW or MEDIUM -> MEDIUM (owner instruction, confirmed);
- *             both HIGH -> HIGH; otherwise the higher of the two.
+ * Ratings: LOW, MEDIUM, HIGH and RESTRICTED. (PROHIBITED existed in version 1 and may appear in old records only.)
+ *
+ * Customer profile (section 1), each factor rated on its own, the highest counts:
+ *   - nationality of the customer, or country of incorporation of a company
+ *   - country of residence (a company: the country it operates from)
+ *   - every owner / beneficial owner of a company: nationality together with where they live
+ *   - salaried or self-employed
+ *   - mode of payment
+ *   Person from a SANCTIONED country: living in the UAE -> MEDIUM; living in another country that is not sanctioned -> HIGH;
+ *   living in a sanctioned country -> RESTRICTED. Iran, Syria and North Korea are "highest risk": one level higher.
+ *   Salaried -> LOW. Self-employed from a high-risk or sanctioned country -> HIGH, otherwise MEDIUM.
+ *   Any other country: its country-risk rating (Low / Medium / High).
+ *
+ * Policy overrides (section 2), any one of them gives the rating shown:
+ *   - income from, or money sent to, a sanctioned country; PEP; adverse news / adverse media TRUE match; true sanctions match
+ *   - cash payment: RESTRICTED. Dealings in a restricted currency of a linked country (USD with Sudan or Cuba): RESTRICTED
+ *   - money from a listed Russian or Belarusian bank: RESTRICTED. Link to the sanctioned areas of Ukraine: RESTRICTED
+ *
+ * Overall = RESTRICTED if either section is; otherwise the higher of the two.
  */
-export const RATINGS = ['LOW', 'MEDIUM', 'HIGH', 'RESTRICTED', 'PROHIBITED'] as const;
-export type Rating = (typeof RATINGS)[number];
+export const RATINGS = ['LOW', 'MEDIUM', 'HIGH', 'RESTRICTED'] as const;
+export type Rating = (typeof RATINGS)[number] | 'PROHIBITED';
 const RANK: Record<Rating, number> = { LOW: 0, MEDIUM: 1, HIGH: 2, RESTRICTED: 3, PROHIBITED: 4 };
 export const worst = (...r: Rating[]): Rating => r.reduce((a, b) => (RANK[b] > RANK[a] ? b : a), 'LOW' as Rating);
 const TEXT: Record<Rating, string> = { LOW: 'Low', MEDIUM: 'Medium', HIGH: 'High', RESTRICTED: 'Restricted', PROHIBITED: 'Prohibited' };
 export const ratingText = (r: Rating) => TEXT[r];
+const ABOVE: Record<Rating, Rating> = { LOW: 'MEDIUM', MEDIUM: 'HIGH', HIGH: 'RESTRICTED', RESTRICTED: 'RESTRICTED', PROHIBITED: 'PROHIBITED' };
 
 export const UAE = 'AE';
+/** Iran, Syria and North Korea: the owner called them the highest-risk sanctioned countries. */
+export const HIGHEST_RISK_SANCTIONED = ['IR', 'SY', 'KP'];
+export const SANCTIONED_UKRAINE_NOTE = 'Crimea, Donetsk, Luhansk, Kherson and Zaporizhzhia';
 
-export interface RiskRules { sanctioned: string[]; highRisk: string[] }
+export interface CurrencyRule { country: string; currency: string; rating: 'HIGH' | 'RESTRICTED'; note: string }
+export interface SanctionedBank { name: string; country: string }
+export interface RiskRules {
+  sanctioned: string[];
+  highRisk: string[];
+  /** Country-risk rating per country from the country-risk table (IBM-style Low / Medium / High). Missing = no rating on file. */
+  countryRatings: Record<string, 'LOW' | 'MEDIUM' | 'HIGH'>;
+  currencyRules: CurrencyRule[];
+  sanctionedBanks: SanctionedBank[];
+}
+
+export interface PartyInput { name: string; nationality: string | null; residence: string | null; percent: number | null }
+export const PAYMENT_MODES: Record<string, string> = {
+  cash: 'Cash', bank_transfer: 'Bank transfer', cheque: 'Cheque', card: 'Card', virtual_asset: 'Virtual asset (crypto)', other: 'Other',
+};
 
 export interface RiskInputs {
   customerType: 'INDIVIDUAL' | 'COMPANY';
-  /** ISO country codes; null = not available. */
+  /** ISO country codes; null = not available. For a company: country of incorporation / operation. */
   nationality: string | null;
   secondNationality: string | null;
   residence: string | null;
   incomeType: 'salaried' | 'self_employed' | null;
+  paymentMode: string | null;
+  currency: string | null;
+  originBank: string | null;
+  originCountry: string | null;
+  sanctionedRegion: boolean | null;
   sanctionedFlows: boolean | null;
   pep: boolean | null;
   adverseNews: boolean | null;
   cashUse: boolean | null;
+  parties: PartyInput[];
   /** M02 result: `available` false when the screening module is not enabled for the firm. */
   screening: { available: boolean; trueMatch: boolean };
+  /** Adverse-media screening: a Compliance Officer recorded a TRUE match. */
+  adverseMediaTrue: boolean;
 }
 
 /** Where a missing input comes from: the form has no field for it, or the field is unanswered. */
@@ -48,14 +88,37 @@ export interface Assessment {
   section1: { rating: Rating; factors: Factor[] } | null;
   section2: { rating: Rating; overrides: Override[] } | null;
   overall: Rating | null;
-  /** When INCOMPLETE: the highest RESTRICTED/PROHIBITED already triggered by the answers that exist (can only go up). */
+  /** When INCOMPLETE: the highest RESTRICTED already triggered by the answers that exist (can only go up). */
   provisionalFloor: Rating | null;
   steps: string[];
 }
 
-type Category = 'SANCTIONED' | 'HIGH_RISK' | 'NORMAL';
-const categoryOf = (c: string, r: RiskRules): Category => (r.sanctioned.includes(c) ? 'SANCTIONED' : r.highRisk.includes(c) ? 'HIGH_RISK' : 'NORMAL');
-const CAT_RANK: Record<Category, number> = { NORMAL: 0, HIGH_RISK: 1, SANCTIONED: 2 };
+const isSanctioned = (c: string | null, r: RiskRules) => !!c && r.sanctioned.includes(c);
+export function countryRating(c: string, r: RiskRules): { rating: Rating; known: boolean } {
+  if (r.highRisk.includes(c)) return { rating: 'HIGH', known: true };
+  const x = r.countryRatings[c];
+  return x ? { rating: x, known: true } : { rating: 'LOW', known: false };
+}
+
+/** One person (a customer or an owner): nationality together with where they live. */
+function personRating(nat: string, residence: string, rules: RiskRules, name: (c: string) => string): { rating: Rating; reason: string } {
+  if (isSanctioned(nat, rules)) {
+    let rating: Rating;
+    let reason: string;
+    if (isSanctioned(residence, rules)) { rating = 'RESTRICTED'; reason = `${name(nat)} is a sanctioned country and the person lives in ${name(residence)}, also sanctioned`; }
+    else if (residence === UAE) { rating = 'MEDIUM'; reason = `${name(nat)} is a sanctioned country, but the person lives in the UAE`; }
+    else { rating = 'HIGH'; reason = `${name(nat)} is a sanctioned country and the person lives in ${name(residence)}, not in the UAE`; }
+    if (HIGHEST_RISK_SANCTIONED.includes(nat) && rating !== 'RESTRICTED') {
+      rating = ABOVE[rating];
+      reason += `; ${name(nat)} is one of the highest-risk sanctioned countries, so the rating is raised one level`;
+    }
+    return { rating, reason };
+  }
+  const c = countryRating(nat, rules);
+  return { rating: c.rating, reason: c.known ? `${name(nat)} has a ${ratingText(c.rating)} country-risk rating` : `${name(nat)} has no country-risk rating on file, so it is treated as Low` };
+}
+
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /** `present[key] === false` marks inputs for which the form template has no field at all (reported differently from "not answered"). */
 export function assess(inp: RiskInputs, rules: RiskRules, name: (code: string) => string = (c) => c, present: Record<string, boolean> = {}): Assessment {
@@ -63,73 +126,89 @@ export function assess(inp: RiskInputs, rules: RiskRules, name: (code: string) =
   const need = (key: string, label: string, value: unknown) => {
     if (value === null || value === undefined) missing.push({ key, label, reason: present[key] === false ? 'NO_FIELD_IN_FORM' : 'NOT_ANSWERED' });
   };
-  need('NATIONALITY', 'Nationality', inp.nationality);
-  need('RESIDENCE_COUNTRY', 'Country of residence', inp.residence);
-  if (inp.customerType === 'INDIVIDUAL') need('INCOME_TYPE', 'Source of income (salaried or self-employed)', inp.incomeType);
+  const company = inp.customerType === 'COMPANY';
+  need('NATIONALITY', company ? 'Country of incorporation' : 'Nationality', inp.nationality);
+  need('RESIDENCE_COUNTRY', company ? 'Country the company operates from' : 'Country of residence', inp.residence);
+  if (!company) need('INCOME_TYPE', 'Source of income (salaried or self-employed)', inp.incomeType);
+  need('PAYMENT_MODE', 'Mode of payment', inp.paymentMode);
+  need('CURRENCY', 'Currency of the dealing', inp.currency);
   need('SANCTIONED_FLOWS', 'Earns or remits money to/from a sanctioned country', inp.sanctionedFlows);
   need('PEP', 'Politically exposed person', inp.pep);
   need('ADVERSE_NEWS', 'Adverse news about the customer', inp.adverseNews);
-  need('CASH_USE', 'Use of cash', inp.cashUse);
+  if (company && inp.parties.length === 0) missing.push({ key: 'PARTIES', label: 'Owners and beneficial owners of the company', reason: present.PARTIES === false ? 'NO_FIELD_IN_FORM' : 'NOT_ANSWERED' });
+  if (company) inp.parties.forEach((p, i) => { if (!p.nationality || !p.residence) missing.push({ key: `PARTY_${i}`, label: `Nationality and country of residence of ${p.name || `owner ${i + 1}`}`, reason: present.PARTY_NATIONALITY === false || present.PARTY_RESIDENCE === false ? 'NO_FIELD_IN_FORM' : 'NOT_ANSWERED' }); });
 
-  // ---- Section 1 -----------------------------------------------------------------------------
-  const factors: Factor[] = [];
   const nationalities = [inp.nationality, inp.secondNationality].filter((c): c is string => !!c);
-  const residentInUae = inp.residence === UAE;
-  if (nationalities.length > 0) {
-    const worstNat = nationalities.reduce((a, b) => (CAT_RANK[categoryOf(b, rules)] > CAT_RANK[categoryOf(a, rules)] ? b : a));
-    const cat = categoryOf(worstNat, rules);
-    const dualNote = nationalities.length > 1 ? ' (dual nationality: the highest-risk nationality is used)' : '';
-    let rating: Rating, reason: string;
-    if (cat === 'SANCTIONED') {
-      rating = residentInUae ? 'HIGH' : 'RESTRICTED';
-      reason = residentInUae ? `${name(worstNat)} is a sanctioned country, but the customer lives in the UAE, so the rating is High instead of Restricted` : `${name(worstNat)} is a sanctioned country and the customer does not live in the UAE, so the rating is Restricted`;
-    } else if (cat === 'HIGH_RISK') {
-      rating = 'HIGH'; reason = `${name(worstNat)} is on the high-risk country list`;
-    } else {
-      rating = 'LOW'; reason = 'No nationality is on the sanctioned or high-risk country lists';
-    }
-    factors.push({ key: 'NATIONALITY', label: 'Nationality', value: nationalities.map(name).join(' and '), rating, reason: reason + dualNote });
-  }
-  if (inp.residence) {
-    const cat = categoryOf(inp.residence, rules);
-    const rating: Rating = cat === 'SANCTIONED' ? 'PROHIBITED' : cat === 'HIGH_RISK' ? 'HIGH' : 'LOW';
+  const linked = new Set<string>([...nationalities, ...(inp.residence ? [inp.residence] : []), ...(inp.originCountry ? [inp.originCountry] : []),
+    ...inp.parties.flatMap((p) => [p.nationality, p.residence].filter((c): c is string => !!c))]);
+
+  // ---- Section 1: customer profile -----------------------------------------------------------
+  const factors: Factor[] = [];
+  if (nationalities.length > 0 && inp.residence) {
+    const results = nationalities.map((n) => ({ n, ...personRating(n, inp.residence!, rules, name) }));
+    const top = results.reduce((a, b) => (RANK[b.rating] > RANK[a.rating] ? b : a));
     factors.push({
-      key: 'RESIDENCE', label: 'Country of residence', value: name(inp.residence), rating,
-      reason: cat === 'SANCTIONED' ? `${name(inp.residence)} is a sanctioned country: a customer living there is Prohibited`
-        : cat === 'HIGH_RISK' ? `The customer lives in ${name(inp.residence)}, a high-risk country, so the overall Section 1 rating is at least High`
-        : `${name(inp.residence)} is not on the sanctioned or high-risk country lists`,
+      key: 'NATIONALITY', label: company ? 'Country of incorporation' : 'Nationality', value: nationalities.map(name).join(' and '), rating: top.rating,
+      reason: `${top.reason}${nationalities.length > 1 ? ' (dual nationality: the highest-risk nationality is used)' : ''}`,
     });
   }
-  if (inp.customerType === 'INDIVIDUAL' && inp.incomeType) {
-    const linked = [...nationalities, ...(inp.residence ? [inp.residence] : [])].filter((c) => categoryOf(c, rules) !== 'NORMAL');
-    if (inp.incomeType === 'salaried') {
-      factors.push({ key: 'INCOME_TYPE', label: 'Source of income', value: 'Salaried', rating: 'LOW', reason: 'Salaried income is Low risk' });
-    } else if (linked.length > 0) {
-      factors.push({ key: 'INCOME_TYPE', label: 'Source of income', value: 'Self-employed', rating: 'HIGH', reason: `Self-employed and linked to a high-risk or sanctioned country (${[...new Set(linked)].map(name).join(', ')}), so High` });
+  if (inp.residence) {
+    if (isSanctioned(inp.residence, rules)) {
+      factors.push({ key: 'RESIDENCE', label: company ? 'Country of operation' : 'Country of residence', value: name(inp.residence), rating: 'RESTRICTED',
+        reason: `${name(inp.residence)} is a sanctioned country: ${company ? 'a company operating from there' : 'a customer living there'} is Restricted` });
     } else {
-      factors.push({ key: 'INCOME_TYPE', label: 'Source of income', value: 'Self-employed', rating: 'MEDIUM', reason: 'Self-employed with no link to a high-risk country is Medium' });
+      const c = countryRating(inp.residence, rules);
+      factors.push({ key: 'RESIDENCE', label: company ? 'Country of operation' : 'Country of residence', value: name(inp.residence), rating: c.rating,
+        reason: c.known ? `${name(inp.residence)} has a ${ratingText(c.rating)} country-risk rating` : `${name(inp.residence)} has no country-risk rating on file, so it is treated as Low` });
     }
-  } else if (inp.customerType === 'COMPANY') {
-    factors.push({ key: 'INCOME_TYPE', label: 'Source of income', value: 'Not applicable to a company', rating: 'LOW', reason: 'The salaried / self-employed question applies to individuals only' });
+  }
+  if (company) {
+    for (const p of inp.parties) {
+      if (!p.nationality || !p.residence) continue;
+      const r = personRating(p.nationality, p.residence, rules, name);
+      factors.push({ key: 'OWNER', label: `Owner: ${p.name || 'unnamed'}${p.percent !== null ? ` (${p.percent}%)` : ''}`, value: `${name(p.nationality)}, living in ${name(p.residence)}`, rating: r.rating, reason: r.reason });
+    }
+  }
+  if (!company && inp.incomeType) {
+    const highLinked = [...nationalities, ...(inp.residence ? [inp.residence] : [])].filter((c) => isSanctioned(c, rules) || countryRating(c, rules).rating === 'HIGH');
+    if (inp.incomeType === 'salaried') factors.push({ key: 'INCOME_TYPE', label: 'Source of income', value: 'Salaried', rating: 'LOW', reason: 'Salaried income is Low risk' });
+    else if (highLinked.length > 0) factors.push({ key: 'INCOME_TYPE', label: 'Source of income', value: 'Self-employed', rating: 'HIGH', reason: `Self-employed and from or living in a high-risk or sanctioned country (${[...new Set(highLinked)].map(name).join(', ')}), so High` });
+    else factors.push({ key: 'INCOME_TYPE', label: 'Source of income', value: 'Self-employed', rating: 'MEDIUM', reason: 'Self-employed with no link to a high-risk country is Medium' });
+  }
+  if (inp.paymentMode && inp.paymentMode !== 'cash') {
+    const rating: Rating = inp.paymentMode === 'virtual_asset' ? 'HIGH' : 'LOW';
+    factors.push({ key: 'PAYMENT_MODE', label: 'Mode of payment', value: PAYMENT_MODES[inp.paymentMode] ?? inp.paymentMode, rating,
+      reason: rating === 'HIGH' ? 'Payment in virtual assets is rated High' : `${PAYMENT_MODES[inp.paymentMode] ?? inp.paymentMode} is Low risk` });
   }
   const s1: Rating = factors.length ? worst(...factors.map((f) => f.rating)) : 'LOW';
 
-  // ---- Section 2 -----------------------------------------------------------------------------
-  const flag = (v: boolean | null): boolean | null => v;
-  const overrides: Override[] = [
-    { key: 'SANCTIONED_FLOWS', label: 'Earns or remits money to/from a sanctioned country', triggered: flag(inp.sanctionedFlows), rating: inp.sanctionedFlows ? 'RESTRICTED' : null, note: inp.sanctionedFlows ? 'Answered Yes in the CDD form' : '' },
-    { key: 'LIVES_IN_SANCTIONED', label: 'Lives in a sanctioned country', triggered: inp.residence ? categoryOf(inp.residence, rules) === 'SANCTIONED' : null,
-      rating: inp.residence && categoryOf(inp.residence, rules) === 'SANCTIONED' ? 'PROHIBITED' : null, note: inp.residence ? `Country of residence: ${name(inp.residence)}` : '' },
-    { key: 'PEP', label: 'Customer is a politically exposed person (PEP)', triggered: flag(inp.pep), rating: inp.pep ? 'RESTRICTED' : null, note: inp.pep ? 'Answered Yes in the CDD form' : '' },
-    { key: 'ADVERSE_NEWS', label: 'There is adverse news about the customer', triggered: flag(inp.adverseNews), rating: inp.adverseNews ? 'RESTRICTED' : null, note: inp.adverseNews ? 'Answered Yes in the CDD form' : '' },
-    { key: 'CASH_USE', label: 'Customer will use cash for part or all of the amount', triggered: flag(inp.cashUse), rating: inp.cashUse ? 'RESTRICTED' : null, note: inp.cashUse ? 'Answered Yes in the CDD form' : '' },
-    { key: 'SCREENING_TRUE_MATCH', label: 'True match in sanctions screening (M02)', triggered: inp.screening.available ? inp.screening.trueMatch : null,
-      rating: inp.screening.available && inp.screening.trueMatch ? 'PROHIBITED' : null,
-      note: inp.screening.available ? (inp.screening.trueMatch ? 'A Compliance Officer recorded a true match' : 'No true match recorded') : 'Sanctions screening (M02) is not enabled for this firm, so this override could not be evaluated' },
-  ];
+  // ---- Section 2: policy overrides -----------------------------------------------------------
+  const overrides: Override[] = [];
+  const add = (key: string, label: string, triggered: boolean | null, rating: Rating, note: string) =>
+    overrides.push({ key, label, triggered, rating: triggered ? rating : null, note: triggered ? note : '' });
+  add('SANCTIONED_FLOWS', 'Earns or remits money to/from a sanctioned country', inp.sanctionedFlows, 'RESTRICTED', 'Answered Yes in the CDD form');
+  add('PEP', 'Customer is a politically exposed person (PEP)', inp.pep, 'RESTRICTED', 'Answered Yes in the CDD form');
+  add('ADVERSE_NEWS', 'Adverse news or adverse media about the customer', inp.adverseNews === null ? (inp.adverseMediaTrue ? true : null) : inp.adverseNews || inp.adverseMediaTrue, 'RESTRICTED',
+    inp.adverseMediaTrue ? 'A Compliance Officer recorded a true adverse-media match' : 'Answered Yes in the CDD form');
+  add('CASH', 'Payment in cash', inp.paymentMode === null && inp.cashUse === null ? null : inp.paymentMode === 'cash' || inp.cashUse === true, 'RESTRICTED', 'Cash is used for part or all of the amount');
+  const currencyHit = inp.currency ? rules.currencyRules.filter((c) => c.currency === inp.currency && linked.has(c.country)) : [];
+  add('CURRENCY', 'Dealing in a restricted currency of a linked country', inp.currency ? currencyHit.length > 0 : null,
+    currencyHit.length ? worst(...currencyHit.map((c) => c.rating as Rating)) : 'LOW',
+    currencyHit.map((c) => `${inp.currency} dealings linked to ${name(c.country)}${c.note ? ` (${c.note})` : ''}`).join('; '));
+  const bank = inp.originBank ? rules.sanctionedBanks.find((b) => norm(inp.originBank!).includes(norm(b.name)) || (norm(b.name).length >= 5 && norm(b.name).includes(norm(inp.originBank!)) && norm(inp.originBank!).length >= 5)) : null;
+  const ruByLinked = ['RU', 'BY'].some((c) => linked.has(c));
+  add('SANCTIONED_BANK', 'Money from a listed Russian or Belarusian bank', inp.originBank ? !!bank : ruByLinked ? null : false, 'RESTRICTED',
+    bank ? `The originating bank (${inp.originBank}) matches ${bank.name} (${name(bank.country)})` : '');
+  add('SANCTIONED_REGION', 'Link to the sanctioned areas of Ukraine', inp.sanctionedRegion, 'RESTRICTED', `Answered Yes in the CDD form (${SANCTIONED_UKRAINE_NOTE})`);
+  add('SCREENING_TRUE_MATCH', 'True match in sanctions screening', inp.screening.available ? inp.screening.trueMatch : null, 'RESTRICTED', 'A Compliance Officer recorded a true match');
+  // A bank that cannot be checked is reported, never assumed clean.
+  const bankUnknown = overrides.find((o) => o.key === 'SANCTIONED_BANK' && o.triggered === null);
+  if (bankUnknown) bankUnknown.note = 'A Russian or Belarusian link exists but the originating bank was not given, so this could not be checked';
+  const screeningUnavailable = overrides.find((o) => o.key === 'SCREENING_TRUE_MATCH' && o.triggered === null);
+  if (screeningUnavailable) screeningUnavailable.note = 'Sanctions screening is not enabled for this firm, so this could not be evaluated';
   const triggered = overrides.filter((o) => o.rating).map((o) => o.rating as Rating);
   const s2: Rating = triggered.length ? worst(...triggered) : 'LOW';
-  const floor: Rating | null = worst(...triggered, ...factors.map((f) => f.rating).filter((r) => r === 'RESTRICTED' || r === 'PROHIBITED')) as Rating;
+  const floor = worst(...triggered, ...factors.map((f) => f.rating).filter((r) => r === 'RESTRICTED'));
   const provisionalFloor = RANK[floor] >= RANK.RESTRICTED ? floor : null;
 
   if (missing.length > 0) {
@@ -137,21 +216,14 @@ export function assess(inp: RiskInputs, rules: RiskRules, name: (code: string) =
       steps: [`The assessment cannot be completed: ${missing.length} required answer(s) are missing. No overall rating is given.`] };
   }
 
-  // ---- Section 3 -----------------------------------------------------------------------------
-  const steps: string[] = [`Section 1 (customer information): ${ratingText(s1)}`, `Section 2 (policy overrides): ${ratingText(s2)}`];
+  const steps: string[] = [`Customer profile: ${ratingText(s1)}`, `Policy overrides: ${ratingText(s2)}`];
   let overall: Rating;
   if (RANK[s1] >= RANK.RESTRICTED || RANK[s2] >= RANK.RESTRICTED) {
     overall = worst(s1, s2);
-    steps.push(`${RANK[s1] >= RANK.RESTRICTED && RANK[s2] >= RANK.RESTRICTED ? 'Both sections are Restricted or Prohibited' : RANK[s1] >= RANK.RESTRICTED ? 'Section 1 is Restricted or Prohibited' : 'Section 2 is Restricted or Prohibited'}, so the overall rating is ${ratingText(overall)} (the higher one applies).`);
-  } else if (s1 === 'HIGH' && s2 === 'HIGH') {
-    overall = 'HIGH';
-    steps.push('Section 1 and Section 2 are both High, so the overall rating is High.');
-  } else if (s1 === 'HIGH') {
-    overall = 'MEDIUM';
-    steps.push(`Section 1 is High and Section 2 is ${ratingText(s2)}, so the overall rating becomes Medium (policy rule as instructed).`);
+    steps.push(`${RANK[s1] >= RANK.RESTRICTED && RANK[s2] >= RANK.RESTRICTED ? 'Both sections are Restricted' : RANK[s1] >= RANK.RESTRICTED ? 'The customer profile is Restricted' : 'A policy override applies'}, so the overall rating is ${ratingText(overall)}.`);
   } else {
     overall = worst(s1, s2);
-    steps.push(`The overall rating is the higher of the two sections: ${ratingText(overall)}.`);
+    steps.push(`The overall rating is the higher of the two: ${ratingText(overall)}.`);
   }
   return { status: 'COMPLETE', missing, section1: { rating: s1, factors }, section2: { rating: s2, overrides }, overall, provisionalFloor: null, steps };
 }

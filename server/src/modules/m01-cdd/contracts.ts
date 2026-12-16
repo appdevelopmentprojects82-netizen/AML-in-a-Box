@@ -5,6 +5,8 @@ import type { DocumentStore } from './documents.ts';
 import { caseTrail } from './case-trail.ts';
 import type { TrailEntry } from './case-trail.ts';
 import { show } from './export-pdf.ts';
+import { PARTY_ROLES, RISK_ROLES, shown } from './template.ts';
+import type { DataRole } from './template.ts';
 
 /**
  * Versioned outbound contract of M01. Future modules (M03 risk, M07 SAR, ...) must read CDD data
@@ -64,6 +66,7 @@ export interface CddEvidenceV1 {
   revisionId: string;
   approvedAt: string;
   categoryId: string;
+  docType: string | null;
   fileName: string;
   mimeType: string;
   sizeBytes: number;
@@ -77,7 +80,7 @@ export function listCddEvidenceV1(db: Db, orgId: string, filter: { revisionId?: 
     `SELECT d.*, c.customer_number, r.id AS rev_id, r.closed_at AS approved_at
        FROM cdd_documents d
        JOIN cdd_revision_documents rd ON rd.document_id = d.id
-       JOIN cdd_revisions r ON r.id = rd.revision_id AND r.state = 'APPROVED'
+       JOIN cdd_revisions r ON r.id = rd.revision_id AND r.state IN ('APPROVED', 'REJECTED')
        JOIN cdd_customers c ON c.id = d.customer_id
       WHERE d.org_id = ? ${filter.revisionId ? 'AND r.id = ?' : ''}
       ORDER BY r.closed_at, d.uploaded_at`,
@@ -89,7 +92,7 @@ export function listCddEvidenceV1(db: Db, orgId: string, filter: { revisionId?: 
     seen.add(d.id);
     out.push({
       contract: 'CddEvidence.v1', documentId: d.id, customerId: d.customer_id, customerNumber: d.customer_number,
-      revisionId: d.rev_id, approvedAt: d.approved_at, categoryId: d.category_id, fileName: d.original_name,
+      revisionId: d.rev_id, approvedAt: d.approved_at, categoryId: d.category_id, docType: d.doc_type ?? null, fileName: d.original_name,
       mimeType: d.mime_type, sizeBytes: d.size_bytes, sha256: d.sha256, uploadedAt: d.uploaded_at,
     });
   }
@@ -103,7 +106,7 @@ export function readCddEvidenceContentV1(db: Db, store: DocumentStore, orgId: st
     `SELECT d.storage_key, d.size_bytes FROM cdd_documents d
       WHERE d.id = ? AND d.org_id = ? AND EXISTS (
         SELECT 1 FROM cdd_revision_documents rd JOIN cdd_revisions r ON r.id = rd.revision_id
-         WHERE rd.document_id = d.id AND r.state = 'APPROVED')`, documentId, orgId);
+         WHERE rd.document_id = d.id AND r.state IN ('APPROVED', 'REJECTED'))`, documentId, orgId);
   if (!d || !store.isAvailable(d.storage_key, d.size_bytes)) return null;
   return store.readAll(d.storage_key);
 }
@@ -182,7 +185,8 @@ function contactsOf(def: any, answers: any): { emails: string[]; phones: string[
     for (const f of s.fields ?? []) {
       const v = answers?.[s.id]?.[f.id];
       if (typeof v !== 'string' || !v.trim()) continue;
-      if (f.type === 'email') emails.push(v.trim());
+      if (f.dataRole === 'PHONE') phones.push(v.trim());
+      else if (f.type === 'email') emails.push(v.trim());
       else if ((f.type === 'text') && PHONE_ID.test(f.id)) phones.push(v.trim());
     }
   }
@@ -284,6 +288,10 @@ export interface CddRiskInputsV1 {
   status: string;
   revision: { id: string; revisionNo: number; state: string; submittedAt: string | null; approvedAt: string | null; templateVersion: number } | null;
   roles: Record<string, { present: boolean; answered: boolean; value: unknown }>;
+  /** Owners / beneficial owners / directors entered in repeatable sections, with the answers tagged by owner roles. */
+  parties: { id: string; name: string; nationality: string | null; residence: string | null; percent: number | null }[];
+  /** Which owner roles the template has a field for. */
+  partyRolesPresent: Record<string, boolean>;
 }
 
 export function getCddRiskInputsV1(db: Db, orgId: string, customerId: string, revisionId?: string): CddRiskInputsV1 | null {
@@ -291,9 +299,11 @@ export function getCddRiskInputsV1(db: Db, orgId: string, customerId: string, re
   const c = one(db, 'SELECT * FROM cdd_customers WHERE id = ? AND org_id = ?', customerId, orgId);
   if (!c) return null;
   const roles: CddRiskInputsV1['roles'] = {};
-  for (const role of ['NATIONALITY', 'SECOND_NATIONALITY', 'RESIDENCE_COUNTRY', 'INCOME_TYPE', 'SANCTIONED_FLOWS', 'PEP', 'ADVERSE_NEWS', 'CASH_USE']) {
+  for (const role of RISK_ROLES.filter((x) => !PARTY_ROLES.includes(x))) {
     roles[role] = { present: false, answered: false, value: null };
   }
+  const parties: CddRiskInputsV1['parties'] = [];
+  const partyRolesPresent: Record<string, boolean> = { PARTY_NATIONALITY: false, PARTY_RESIDENCE: false, PARTY_PERCENT: false };
   const wanted = revisionId ?? (c.status === 'PENDING_APPROVAL' ? c.current_revision_id : c.approved_revision_id);
   const rev = wanted
     ? one(db, `SELECT r.*, v.definition, v.version AS tv FROM cdd_revisions r JOIN cdd_template_versions v ON v.id = r.template_version_id
@@ -302,9 +312,21 @@ export function getCddRiskInputsV1(db: Db, orgId: string, customerId: string, re
   if (rev) {
     const answers = JSON.parse(rev.answers);
     for (const s of JSON.parse(rev.definition).sections) {
-      if (s.repeatable) continue;
+      if (s.repeatable) {
+        const nameField = s.fields.find((f: any) => f.dataRole === 'PARTY_NAME');
+        const roleField = (r: string) => s.fields.find((f: any) => f.riskRole === r);
+        for (const r of PARTY_ROLES) if (roleField(r)) partyRolesPresent[r] = true;
+        if (!nameField && !s.fields.some((f: any) => PARTY_ROLES.includes(f.riskRole))) continue;
+        for (const item of Array.isArray(answers?.[s.id]) ? answers[s.id] : []) {
+          const get = (r: string) => { const f = roleField(r); const v = f ? item?.[f.id] : undefined; return v === undefined || v === '' ? null : v; };
+          const pct = get('PARTY_PERCENT');
+          parties.push({ id: item._id, name: nameField ? String(item?.[nameField.id] ?? '') : '', nationality: get('PARTY_NATIONALITY'), residence: get('PARTY_RESIDENCE'), percent: typeof pct === 'number' ? pct : null });
+        }
+        continue;
+      }
       for (const f of s.fields) {
         if (!f.riskRole || !roles[f.riskRole]) continue;
+        if (!shown(f, answers?.[s.id])) continue;
         const v = answers?.[s.id]?.[f.id];
         const answered = v !== undefined && v !== null && v !== '';
         roles[f.riskRole] = { present: true, answered, value: answered ? v : null };
@@ -314,6 +336,84 @@ export function getCddRiskInputsV1(db: Db, orgId: string, customerId: string, re
   return {
     contract: 'CddRiskInputs.v1', customerId: c.id, customerNumber: c.customer_number, customerType: c.customer_type, status: c.status,
     revision: rev ? { id: rev.id, revisionNo: rev.revision_no, state: rev.state, submittedAt: rev.submitted_at, approvedAt: rev.state === 'APPROVED' ? rev.closed_at : null, templateVersion: rev.tv } : null,
-    roles,
+    roles, parties, partyRolesPresent,
   };
+}
+
+/**
+ * Contract `CddIdentity.v1`: who the customer is, read by meaning (the form fields tagged with a data role), for the 360 Database,
+ * the SAR / STR form and any module that needs to find or describe a customer. Uses the approved revision when there is one,
+ * otherwise the current one. Callers must apply `visibleCddCustomersV1` before showing a row to a user.
+ */
+export interface CddIdentityV1 {
+  contract: 'CddIdentity.v1';
+  customerId: string;
+  customerNumber: string;
+  customerType: 'INDIVIDUAL' | 'COMPANY';
+  status: string;
+  approved: boolean;
+  createdAt: string;
+  /** Values of the fields tagged with a data role (dates as YYYY-MM-DD). */
+  data: Partial<Record<DataRole, string>>;
+  /** Country codes from the risk-tagged fields. */
+  countries: { nationality: string | null; secondNationality: string | null; residence: string | null };
+  parties: { name: string; role: string; percent: number | null; nationality: string | null; residence: string | null }[];
+  name: string;
+}
+
+function identityOf(db: Db, c: any): CddIdentityV1 {
+  const rev = one(db, `SELECT r.answers, v.definition FROM cdd_revisions r JOIN cdd_template_versions v ON v.id = r.template_version_id WHERE r.id = ?`,
+    c.approved_revision_id ?? c.current_revision_id);
+  const def = JSON.parse(rev.definition);
+  const answers = JSON.parse(rev.answers);
+  const data: CddIdentityV1['data'] = {};
+  const countries: CddIdentityV1['countries'] = { nationality: null, secondNationality: null, residence: null };
+  const parties: CddIdentityV1['parties'] = [];
+  for (const s of def.sections) {
+    if (s.repeatable) {
+      const nameF = s.fields.find((f: any) => f.dataRole === 'PARTY_NAME');
+      const roleF = s.fields.find((f: any) => f.id === 'party_role' || /role/.test(f.id));
+      const f = (r: string) => s.fields.find((x: any) => x.riskRole === r);
+      for (const item of Array.isArray(answers[s.id]) ? answers[s.id] : []) {
+        const val = (fd: any) => (fd && item?.[fd.id] !== undefined && item[fd.id] !== '' ? item[fd.id] : null);
+        const roleLabel = roleF ? (roleF.options?.find((o: any) => o.value === item?.[roleF.id])?.label ?? val(roleF) ?? '') : '';
+        parties.push({ name: nameF ? String(val(nameF) ?? '') : '', role: String(roleLabel), percent: typeof val(f('PARTY_PERCENT')) === 'number' ? val(f('PARTY_PERCENT')) : null,
+          nationality: val(f('PARTY_NATIONALITY')), residence: val(f('PARTY_RESIDENCE')) });
+      }
+      continue;
+    }
+    for (const f of s.fields) {
+      if (!shown(f, answers[s.id])) continue;
+      const v = answers[s.id]?.[f.id];
+      if (v === undefined || v === null || v === '') continue;
+      if (f.dataRole && typeof v === 'string') data[f.dataRole as DataRole] = v;
+      if (f.riskRole === 'NATIONALITY') countries.nationality = v;
+      else if (f.riskRole === 'SECOND_NATIONALITY') countries.secondNationality = v;
+      else if (f.riskRole === 'RESIDENCE_COUNTRY') countries.residence = v;
+    }
+  }
+  const name = data.FULL_NAME ?? data.COMPANY_NAME ?? c.display_label ?? '';
+  return { contract: 'CddIdentity.v1', customerId: c.id, customerNumber: c.customer_number, customerType: c.customer_type, status: c.status, approved: !!c.approved_revision_id,
+    createdAt: c.created_at, data, countries, parties, name };
+}
+
+export function listCddIdentitiesV1(db: Db, orgId: string): CddIdentityV1[] {
+  if (!isEntitled(db, orgId, 'M01')) return [];
+  return all(db, 'SELECT * FROM cdd_customers WHERE org_id = ? ORDER BY created_at DESC', orgId).map((c) => identityOf(db, c));
+}
+export function getCddIdentityV1(db: Db, orgId: string, customerId: string): CddIdentityV1 | null {
+  if (!isEntitled(db, orgId, 'M01')) return null;
+  const c = one(db, 'SELECT * FROM cdd_customers WHERE id = ? AND org_id = ?', customerId, orgId);
+  return c ? identityOf(db, c) : null;
+}
+
+/** Contract `CddDocuments.v1`: every file ever attached to a customer's case (any revision), with its category and type, for packages and 360 views. */
+export function listCustomerDocumentsV1(db: Db, store: DocumentStore, orgId: string, customerId: string) {
+  if (!isEntitled(db, orgId, 'M01')) return [];
+  const rows = all(db, `SELECT DISTINCT d.* FROM cdd_documents d WHERE d.org_id = ? AND d.customer_id = ? ORDER BY d.uploaded_at`, orgId, customerId);
+  return rows.map((d) => ({
+    id: d.id as string, categoryId: d.category_id as string, docType: (d.doc_type ?? null) as string | null, fileName: d.original_name as string, mimeType: d.mime_type as string,
+    sizeBytes: d.size_bytes as number, uploadedAt: d.uploaded_at as string, sha256: d.sha256 as string,
+    read: () => (store.isAvailable(d.storage_key, d.size_bytes) ? store.readAll(d.storage_key) : null),
+  }));
 }

@@ -16,7 +16,12 @@ import { masterTemplateRoutes } from './modules/m01-cdd/template.routes.ts';
 import { EventBus } from './platform/events.ts';
 import { ApprovalRouting } from './platform/routing.ts';
 import { reportRoutes } from './modules/m13-reports/reports.routes.ts';
-import { masterRiskRouteRoutes, masterRiskRoutes, registerRiskSubscriptions, riskRoutes } from './modules/m03-risk/risk.routes.ts';
+import { policyRoutes } from './modules/m09-policies/policies.routes.ts';
+import { db360Routes } from './modules/m15-360/db360.routes.ts';
+import { sarRoutes } from './modules/m07-sar/sar.routes.ts';
+import { docReaderRoutes } from './modules/m16-docreader/docreader.routes.ts';
+import { DOC_CATEGORIES } from './modules/m01-cdd/documents.ts';
+import { masterCountryRiskRoutes, masterRiskRouteRoutes, masterRiskRoutes, registerRiskSubscriptions, riskRoutes } from './modules/m03-risk/risk.routes.ts';
 import { masterSanctionsRoutes, masterScreeningSettingsRoutes, sanctionsRoutes } from './modules/m02-sanctions/sanctions.routes.ts';
 import { LocalEncryptedArchiveStore } from './modules/m10-archive/archive-store.ts';
 import { archiveRoutes, masterRetentionRoutes, registerArchiveSubscriptions } from './modules/m10-archive/archive.routes.ts';
@@ -64,7 +69,7 @@ export function createApp(opts: AppOptions) {
     res.json({
       countries: COUNTRY_CODES, fieldTypes: FIELD_TYPES, sectors: SECTORS, jurisdictions: JURISDICTIONS,
       firmRoles: FIRM_ROLES, approverRoles: APPROVER_ROLES,
-      upload: { maxBytes: MAX_UPLOAD_BYTES, extensions: ALLOWED_EXTENSIONS },
+      docCategories: DOC_CATEGORIES, upload: { maxBytes: MAX_UPLOAD_BYTES, extensions: ALLOWED_EXTENSIONS },
     });
   });
   api.get('/modules', (_req, res) => res.json(modulesForOrg(db, currentUser(res).orgId)));
@@ -75,6 +80,7 @@ export function createApp(opts: AppOptions) {
   api.use('/master/organizations/:orgId/risk-routes', master, masterRiskRouteRoutes(deps));
   api.use('/master/organizations/:orgId/risk-rules', master, masterRiskRoutes(deps));
   api.use('/master/organizations/:orgId/screening-settings', master, masterScreeningSettingsRoutes(deps));
+  api.use('/master/country-risk', master, masterCountryRiskRoutes(deps));
   api.use('/master/screening', master, masterSanctionsRoutes(deps));
   api.use('/master/organizations/:orgId/retention', master, masterRetentionRoutes(archiveDeps));
   api.use('/master', master, masterRoutes(deps));
@@ -87,6 +93,10 @@ export function createApp(opts: AppOptions) {
   api.use('/firm/cdd', firmOnly, requireModule(db, 'M01'), cddRoutes(deps));
   api.use('/firm/risk', firmOnly, requireModule(db, 'M03'), riskRoutes(deps));
   api.use('/firm/sanctions', firmOnly, requireModule(db, 'M02'), sanctionsRoutes(deps));
+  api.use('/firm/policies', firmOnly, requireModule(db, 'M09'), policyRoutes(deps));
+  api.use('/firm/db360', firmOnly, requireModule(db, 'M15'), db360Routes(deps));
+  api.use('/firm/sar', firmOnly, requireModule(db, 'M07'), sarRoutes(deps));
+  api.use('/firm/doc-reader', firmOnly, requireModule(db, 'M16'), docReaderRoutes(deps));
   api.use('/firm/reports', firmOnly, requireModule(db, 'M13'), reportRoutes(deps));
   api.use('/firm/archive', firmOnly, requireModule(db, 'M10'), archiveRoutes(archiveDeps));
   api.use('/firm', firmOnly, firmPlatformRoutes(deps));

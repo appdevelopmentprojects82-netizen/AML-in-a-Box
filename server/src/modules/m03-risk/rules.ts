@@ -5,10 +5,12 @@ import { bad } from '../../platform/http.ts';
 import { APPROVER_ROLES } from '../../platform/master.routes.ts';
 import type { AuthUser } from '../../platform/http.ts';
 import { COUNTRY_CODES } from '../m01-cdd/template.ts';
+import { countryRatingsMap } from './country-risk.ts';
+import type { CurrencyRule, SanctionedBank } from './engine.ts';
 
-/** Owner instruction, 22 Nov 2026: Iran, Syria, South Sudan, North Korea, Cuba, Russia and Belarus. */
-export const DEFAULT_SANCTIONED = ['IR', 'SY', 'SS', 'KP', 'CU', 'RU', 'BY'];
-export const SANCTIONED_SOURCE = 'Owner instruction of 22 November 2026 (Iran, Syria, South Sudan, North Korea, Cuba, Russia, Belarus)';
+/** Owner instruction, 16 Dec 2026: Iran, Syria, North Korea, Cuba, Sudan, Russia and Belarus (and the sanctioned areas of Ukraine, asked in the form). */
+export const DEFAULT_SANCTIONED = ['IR', 'SY', 'KP', 'CU', 'SD', 'RU', 'BY'];
+export const SANCTIONED_SOURCE = 'Owner instruction of 16 December 2026 (Iran, Syria, North Korea, Cuba, Sudan, Russia, Belarus)';
 
 /**
  * Starting high-risk list, chosen by the owner: the FATF lists as published on 30 October 2026
@@ -27,7 +29,10 @@ const KNOWN = new Set(COUNTRY_CODES);
 const regions = new Intl.DisplayNames(['en'], { type: 'region' });
 export const countryName = (code: string): string => { try { return regions.of(code) ?? code; } catch { return code; } };
 
-export interface RulesInForce { version: number; sanctioned: string[]; highRisk: string[]; sanctionedSource: string; highRiskSource: string; updatedAt: string }
+export interface RulesInForce {
+  version: number; sanctioned: string[]; highRisk: string[]; sanctionedSource: string; highRiskSource: string; updatedAt: string;
+  countryRatings: Record<string, 'LOW' | 'MEDIUM' | 'HIGH'>; currencyRules: CurrencyRule[]; sanctionedBanks: SanctionedBank[];
+}
 
 function seed(db: Db, orgId: string) {
   run(db, 'INSERT INTO m03_rules_meta (org_id, version, high_risk_source, sanctioned_source, updated_by, updated_at) VALUES (?, 1, ?, ?, NULL, ?)', orgId, FATF_SOURCE, SANCTIONED_SOURCE, now());
@@ -44,6 +49,9 @@ export function rulesFor(db: Db, orgId: string): RulesInForce {
     version: meta.version, sanctioned: rows.filter((r) => r.category === 'SANCTIONED').map((r) => r.country_code),
     highRisk: rows.filter((r) => r.category === 'HIGH_RISK').map((r) => r.country_code),
     sanctionedSource: meta.sanctioned_source, highRiskSource: meta.high_risk_source, updatedAt: meta.updated_at,
+    countryRatings: countryRatingsMap(db),
+    currencyRules: all(db, 'SELECT * FROM m03_currency_rules ORDER BY country_code, currency').map((c) => ({ country: c.country_code, currency: c.currency, rating: c.rating, note: c.note })),
+    sanctionedBanks: all(db, 'SELECT * FROM m03_sanctioned_banks WHERE active = 1 ORDER BY country_code, name').map((b) => ({ name: b.name, country: b.country_code })),
   };
 }
 
@@ -78,7 +86,7 @@ export const resetRules = (db: Db, actor: AuthUser, orgId: string): RulesInForce
 
 // ---- approval routes per risk rating ------------------------------------------------------------------------
 
-export const ROUTE_KEYS = ['LOW', 'MEDIUM', 'HIGH', 'RESTRICTED', 'PROHIBITED', 'INCOMPLETE'] as const;
+export const ROUTE_KEYS = ['LOW', 'MEDIUM', 'HIGH', 'RESTRICTED', 'INCOMPLETE'] as const;
 export type RouteKey = (typeof ROUTE_KEYS)[number];
 export type RouteSteps = { roles: string[] }[];
 
@@ -89,7 +97,6 @@ export type RouteSteps = { roles: string[] }[];
 export const DEFAULT_ROUTES: Record<RouteKey, RouteSteps> = {
   LOW: [{ roles: ['COMPLIANCE_OFFICER'] }], MEDIUM: [{ roles: ['COMPLIANCE_OFFICER'] }], HIGH: [{ roles: ['COMPLIANCE_OFFICER'] }],
   RESTRICTED: [{ roles: ['BUSINESS_HEAD'] }, { roles: ['COMPLIANCE_OFFICER'] }],
-  PROHIBITED: [{ roles: ['BUSINESS_HEAD'] }, { roles: ['COMPLIANCE_OFFICER'] }],
   INCOMPLETE: [{ roles: ['BUSINESS_HEAD'] }, { roles: ['COMPLIANCE_OFFICER'] }],
 };
 

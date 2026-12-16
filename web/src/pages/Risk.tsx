@@ -4,14 +4,14 @@ import { api, countryName, fmt, label } from '../api';
 import { ErrorNote, useSession } from '../App';
 
 export const RISK_ROLES = ['CDD_MAKER', 'CDD_CHECKER', 'BUSINESS_HEAD', 'COMPLIANCE_OFFICER', 'READ_ONLY_AUDITOR'];
-const RATING_TEXT: Record<string, string> = { LOW: 'Low', MEDIUM: 'Medium', HIGH: 'High', RESTRICTED: 'Restricted', PROHIBITED: 'Prohibited', INCOMPLETE: 'Incomplete' };
+const RATING_TEXT: Record<string, string> = { LOW: 'Low', MEDIUM: 'Medium', HIGH: 'High', RESTRICTED: 'Restricted', PROHIBITED: 'Restricted', INCOMPLETE: 'Incomplete' };
 // colour classes already in the stylesheet
 const RATING_BADGE: Record<string, string> = { LOW: 'ACTIVE', MEDIUM: 'PENDING', HIGH: 'RETURNED', RESTRICTED: 'REJECTED', PROHIBITED: 'REJECTED', INCOMPLETE: 'DRAFT' };
-const TRIGGER_TEXT: Record<string, string> = { AUTO_ON_SUBMISSION: 'Automatically when the CDD was submitted', AUTO_ON_APPROVAL: 'Automatically on CDD approval', AUTO_SCREENING_DECISION: 'Automatically after a screening decision', MANUAL: 'Run manually' };
+const TRIGGER_TEXT: Record<string, string> = { AUTO_ON_SUBMISSION: 'Automatically when the CDD was submitted', AUTO_ON_APPROVAL: 'Automatically on CDD approval', AUTO_SCREENING_DECISION: 'Automatically after a screening decision', MANUAL: 'Run manually (Run Risk Assessment)' };
 
 export const RatingBadge = ({ r }: { r: string | null }) => (r ? <span className={`badge ${RATING_BADGE[r]}`} style={r === 'PROHIBITED' ? { background: '#3b0a0a', color: '#fff' } : undefined}>{RATING_TEXT[r]}</span> : <span className="muted">—</span>);
 
-const SECTION_NOTE = 'Rating rules (as instructed by the firm owner): Section 1 looks at nationality (highest-risk one for dual nationals), country of residence and source of income. Section 2 is a list of policy overrides. Section 3 gives the overall rating: Restricted or Prohibited from either section wins; Section 1 High with Section 2 Low or Medium becomes Medium; otherwise the higher of the two. The reasons for every step are shown. The rating is a policy classification, not a prediction.';
+const SECTION_NOTE = 'Four ratings only: Low, Medium, High, Restricted. Section 1 looks at nationality, country of residence, source of income (salaried is low; self-employed from a high-risk country is high), mode of payment, currency and the country risk table. Section 2 holds the policy overrides: sanctioned countries (Iran, Syria and North Korea one level higher), restricted currencies, sanctioned banks, sanctioned regions of Ukraine, owners from sanctioned countries (resident in the UAE: Medium; non-resident elsewhere: High; living in a sanctioned country: Restricted), PEP, adverse news and a true screening match. The overall rating is the higher of the two sections, with Restricted always winning. Every step is explained. A rating is a policy classification, not a prediction.';
 
 /** M03 firm screen: ratings of customers, the country lists in force and the latest assessments. */
 export function RiskPage() {
@@ -34,7 +34,7 @@ export function RiskPage() {
   }, [enabled, filter]);
   useEffect(() => { load(); }, [load]);
 
-  const head = <div className="head"><div><h1>M03 · Customer risk assessment</h1><div className="muted">Risk rating of each customer from its approved CDD answers, the country lists and the sanctions-screening result.</div></div></div>;
+  const head = <div className="head"><div><h1>Risk Assessment</h1><div className="muted">Risk rating of each customer from its approved CDD answers, the country lists and the sanctions-screening result.</div></div></div>;
   if (!enabled) return <>{head}<div className="notice info">This module is not enabled for your firm.</div></>;
   if (!sum) return <>{head}<ErrorNote error={error} /></>;
   const c = sum.counts;
@@ -44,8 +44,8 @@ export function RiskPage() {
       {head}
       <div className="notice info">{SECTION_NOTE}</div>
       <ErrorNote error={error} />
-      <div className="tiles" style={{ gridTemplateColumns: 'repeat(6, 1fr)' }}>
-        {['LOW', 'MEDIUM', 'HIGH', 'RESTRICTED', 'PROHIBITED', 'INCOMPLETE'].map((k) => (
+      <div className="tiles" style={{ gridTemplateColumns: 'repeat(5, 1fr)' }}>
+        {['LOW', 'MEDIUM', 'HIGH', 'RESTRICTED', 'INCOMPLETE'].map((k) => (
           <button key={k} className={`tile ${filter.rating === k ? 'on' : ''}`} onClick={() => setFilter({ ...filter, rating: filter.rating === k ? '' : k })}>
             <b>{c[k] ?? 0}</b>{RATING_TEXT[k]}
           </button>
@@ -55,7 +55,7 @@ export function RiskPage() {
       <div className="card">
         <h2>Who approves each rating</h2>
         <p className="muted small">The rating decides the approvals a case needs. Set by the Master Configurer for your firm.</p>
-        <table><tbody>{['LOW', 'MEDIUM', 'HIGH', 'RESTRICTED', 'PROHIBITED', 'INCOMPLETE'].map((k) => <tr key={k}><td style={{ width: 140 }}><RatingBadge r={k} /></td><td>{sum.routes[k]}</td></tr>)}</tbody></table>
+        <table><tbody>{['LOW', 'MEDIUM', 'HIGH', 'RESTRICTED', 'INCOMPLETE'].map((k) => <tr key={k}><td style={{ width: 140 }}><RatingBadge r={k} /></td><td>{sum.routes[k]}</td></tr>)}</tbody></table>
         <p className="muted small" style={{ marginBottom: 0 }}>Incomplete = required CDD answers are missing, so the case takes the strictest route. If a rating changes while a case waits, it cannot be approved until it is returned to the maker and resubmitted.</p>
       </div>
 
@@ -84,7 +84,7 @@ export function RiskPage() {
       <div className="card">
         <h2>Country lists in force</h2>
         <p className="muted small">Set by the Master Configurer for your firm (version {sum.rules.version}). Sanctioned: <b>{sum.rules.sanctionedNames.join(', ') || 'none'}</b> — source: {sum.rules.sanctionedSource}.
-          High-risk: <b>{sum.rules.highRiskCount}</b> countries — source: {sum.rules.highRiskSource}. The FATF lists change about three times a year and are not updated automatically.</p>
+          High-risk: <b>{sum.rules.highRiskCount}</b> countries — source: {sum.rules.highRiskSource}. {sum.countryRisk ? <>Country-risk table: {sum.countryRisk.entries} countries, source: {sum.countryRisk.source ?? 'none'}.</> : null}</p>
         <details><summary>Show the high-risk countries</summary><div className="small" style={{ marginTop: 8 }}>{sum.rules.highRisk.map(countryName).join(' · ')}</div></details>
       </div>
     </>
@@ -149,6 +149,11 @@ export function AssessmentView({ a, canAssess, onNew }: { a: any; canAssess: boo
         <dt>Nationality</dt><dd>{d.inputs.nationalities.map((n: any) => n.name).join(' and ') || 'Not answered'}</dd>
         <dt>Country of residence</dt><dd>{d.inputs.residence?.name ?? 'Not answered'}</dd>
         {d.customerType === 'INDIVIDUAL' && <><dt>Source of income</dt><dd>{d.inputs.incomeType ? label(d.inputs.incomeType) : 'Not answered'}</dd></>}
+        <dt>Mode of payment</dt><dd>{d.inputs.paymentMode ? label(d.inputs.paymentMode) : 'Not answered'}</dd>
+        <dt>Currency</dt><dd>{d.inputs.currency ?? 'Not answered'}</dd>
+        <dt>Bank the money comes from</dt><dd>{d.inputs.originBank || 'Not answered'}</dd>
+        <dt>Country the money comes from</dt><dd>{d.inputs.originCountry?.name ?? 'Not answered'}</dd>
+        <dt>Sanctioned region of Ukraine involved</dt><dd>{flagText(d.inputs.sanctionedRegion)}</dd>
         <dt>Money to/from a sanctioned country</dt><dd>{flagText(d.inputs.sanctionedFlows)}</dd>
         <dt>PEP</dt><dd>{flagText(d.inputs.pep)}</dd>
         <dt>Adverse news</dt><dd>{flagText(d.inputs.adverseNews)}</dd>
@@ -158,7 +163,7 @@ export function AssessmentView({ a, canAssess, onNew }: { a: any; canAssess: boo
       <details><summary>Country lists used for this assessment (version {d.rules.version})</summary>
         <div className="small" style={{ marginTop: 8 }}><b>Sanctioned:</b> {d.rules.sanctioned.map(countryName).join(', ')}<br /><b>High-risk:</b> {d.rules.highRisk.map(countryName).join(', ')}<br /><span className="muted">{d.rules.highRiskSource}</span></div>
       </details>
-      <p className="muted small" style={{ marginBottom: 0 }}>Assessments are permanent records. The system applies no consequence to a Restricted or Prohibited rating (it does not block approval or onboarding): that is a decision for the firm's own procedures.</p>
+      <p className="muted small" style={{ marginBottom: 0 }}>Assessments are permanent records. A Restricted rating routes the case to the Business Head first and then to the Compliance Officer; the system does not itself block onboarding, that is a decision for the firm's own procedures.</p>
     </div>
   );
 }
@@ -188,7 +193,7 @@ export function CaseRiskCard({ customerId, status }: { customerId: string; statu
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const canAssess = me.roles.some((r) => ['CDD_CHECKER', 'BUSINESS_HEAD', 'COMPLIANCE_OFFICER'].includes(r));
+  const canAssess = me.roles.some((r) => ['CDD_MAKER', 'CDD_CHECKER', 'BUSINESS_HEAD', 'COMPLIANCE_OFFICER'].includes(r));
   const load = useCallback(() => { if (enabled) api('GET', `/firm/risk/customers/${customerId}`).then(setData).catch(setError); }, [enabled, customerId]);
   useEffect(() => { load(); }, [load, status]);
   if (!enabled) return null;

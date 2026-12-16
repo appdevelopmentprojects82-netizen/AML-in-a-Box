@@ -84,12 +84,12 @@ test('A01 M10 is off by default: API refused and an approval copies nothing', as
   assert.equal(mods.body.find((m: any) => m.id === 'M10').enabled, false);
 });
 
-test('A02 Master configures retention per class; defaults are 10 years and marked not legally reviewed', async () => {
+test('A02 Master configures retention per class; defaults are indefinite (100 years) and marked not legally reviewed', async () => {
   const v = await master.get(`/master/organizations/${orgA}/retention`);
   assert.equal(v.status, 200);
   assert.equal(v.body.policies.length, 7);
   for (const p of v.body.policies) {
-    assert.equal(p.retentionYears, 10);
+    assert.equal(p.retentionYears, 100, 'approved and rejected records are kept indefinitely (100 years is the longest period)');
     assert.equal(p.startEvent, 'CDD_APPROVAL');
     assert.equal(p.legallyReviewed, false);
   }
@@ -111,7 +111,7 @@ test('A02 Master configures retention per class; defaults are 10 years and marke
 
   const cfg = await master.get(`/master/audit?orgId=${orgA}`);
   const change = cfg.body.find((e: any) => e.action === 'RETENTION_POLICY_CHANGED');
-  assert.deepEqual(change.details.previous, { retentionYears: 10, startEvent: 'CDD_APPROVAL', legallyReviewed: false });
+  assert.deepEqual(change.details.previous, { retentionYears: 100, startEvent: 'CDD_APPROVAL', legallyReviewed: false });
   assert.equal(change.details.next.retentionYears, 6);
   assert.ok(cfg.body.some((e: any) => e.action === 'RETENTION_CLASS_MAPPING_CHANGED'));
 
@@ -163,7 +163,7 @@ test('A04 Approval archives documents automatically with class, retention start 
   assert.equal(id.retentionYears, 6);
   assert.equal(id.retainUntil, addYears(id.retentionStartAt, 6));
   assert.equal(other.retentionStartEvent, 'CDD_APPROVAL');
-  assert.equal(other.retainUntil, addYears(other.retentionStartAt, 10));
+  assert.equal(other.retainUntil, addYears(other.retentionStartAt, 100));
   assert.equal(other.status, 'RETAINED');
   const runs = await officer.client.get('/firm/archive/runs');
   assert.equal(runs.body[0].trigger, 'AUTO_ON_APPROVAL');

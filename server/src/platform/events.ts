@@ -7,7 +7,9 @@ export interface DomainEvents {
   /** A CDD revision received its final approval. */
   'cdd.approved.v1': { orgId: string; customerId: string; revisionId: string };
   /** A Compliance Officer recorded a sanctions-screening decision on a hit of a screening linked to a CDD customer. */
-  'screening.decided.v1': { orgId: string; customerId: string; decision: 'TRUE_MATCH' | 'FALSE_MATCH' };
+  /** A CDD revision was rejected (final). Its documents are archived like an approval's. */
+  'cdd.rejected.v1': { orgId: string; customerId: string; revisionId: string };
+  'screening.decided.v1': { orgId: string; customerId: string; decision: 'TRUE_MATCH' | 'FALSE_MATCH' | 'RUN' };
 }
 
 type Handler<K extends keyof DomainEvents> = (payload: DomainEvents[K]) => void;

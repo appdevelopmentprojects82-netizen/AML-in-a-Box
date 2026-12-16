@@ -3,6 +3,7 @@ import type { Db } from '../../platform/db.ts';
 import { defaultFetch, refreshAllLists } from './lists.ts';
 import type { Fetcher } from './lists.ts';
 import { runDailyRescreen } from './screening.ts';
+import { refreshCountryRiskFeed } from '../m03-risk/country-risk.ts';
 
 export const REFRESH_EVERY_MS = 60 * 60 * 1000;      // official lists: every hour
 export const RESCREEN_EVERY_MS = 24 * 60 * 60 * 1000; // customer names: once a day
@@ -28,9 +29,14 @@ export async function runDueJobs(db: Db, fetcher: Fetcher = defaultFetch): Promi
   if (due(db, 'LIST_REFRESH', REFRESH_EVERY_MS)) {
     const started = now();
     const r = await refreshAllLists(db, fetcher);
-    const outcome = r.UN.outcome === 'FAILED' || r.UAE.outcome === 'FAILED' ? 'FAILED' : r.UN.outcome === 'CHANGED' || r.UAE.outcome === 'CHANGED' ? 'CHANGED' : 'UNCHANGED';
-    mark(db, 'LIST_REFRESH', started, outcome, `UN: ${r.UN.message}. UAE: ${r.UAE.message}`);
+    const results = Object.values(r);
+    const outcome = results.some((x) => x.outcome === 'FAILED') ? 'FAILED' : results.some((x) => x.outcome === 'CHANGED') ? 'CHANGED' : 'UNCHANGED';
+    mark(db, 'LIST_REFRESH', started, outcome, Object.entries(r).map(([k, v]) => `${k}: ${v.message}`).join('. '));
     result.refreshed = true;
+  }
+  if (due(db, 'COUNTRY_RISK', RESCREEN_EVERY_MS)) {
+    const started = now();
+    try { const r = await refreshCountryRiskFeed(db); mark(db, 'COUNTRY_RISK', started, r.outcome, r.message); } catch (e: any) { mark(db, 'COUNTRY_RISK', started, 'FAILED', String(e?.message ?? e)); }
   }
   if (due(db, 'DAILY_RESCREEN', RESCREEN_EVERY_MS)) {
     const started = now();

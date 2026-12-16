@@ -9,7 +9,7 @@
  */
 
 /** Common transliteration variants folded to one spelling. Applied to whole tokens after lower-casing. */
-const CANONICAL: Record<string, string> = {};
+const CANONICAL: Record<string, string> = Object.create(null);
 const groups: string[][] = [
   ['muhammad', 'mohammed', 'mohamed', 'mohammad', 'muhammed', 'mohamad', 'muhamad', 'mohd', 'muhd', 'mahmed'],
   ['ahmad', 'ahmed'], ['husayn', 'hussein', 'hussain', 'husain', 'hosein', 'hossein', 'hosain'],

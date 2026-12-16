@@ -16,12 +16,15 @@
     "seed-demo": "node server/scripts/seed-demo.ts",
     "reset-demo": "node server/scripts/reset-demo.ts",
     "test": "node --test \"server/test/**/*.test.ts\"",
-    "typecheck": "tsc -p server && npm --prefix web run typecheck"
+    "typecheck": "tsc -p server && npm --prefix web run typecheck",
+    "upgrade-demo": "node server/scripts/upgrade-demo.ts"
   },
   "dependencies": {
+    "docx": "^9.17.0",
     "exceljs": "^4.4.0",
     "express": "^5.3.0",
     "fast-xml-parser": "^5.12.1",
+    "jszip": "^3.10.2",
     "multer": "^2.5.0",
     "pdfkit": "^0.17.2",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"

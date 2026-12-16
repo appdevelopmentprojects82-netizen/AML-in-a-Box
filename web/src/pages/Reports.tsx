@@ -160,7 +160,7 @@ export function ReportsPage() {
     try { setFound((await api('GET', `/firm/reports/search?q=${encodeURIComponent(q)}`)).rows); } catch (err) { setError(err); }
   };
 
-  const head = <div className="head"><div><h1>M13 · Reports</h1><div className="muted">Customer CDD reports by date range, and a detailed report for each customer. Download as Excel or PDF.</div></div></div>;
+  const head = <div className="head"><div><h1>Reports</h1><div className="muted">Customer CDD reports by date range, and a detailed report for each customer. Download as Excel or PDF.</div></div></div>;
   if (!enabled) return <>{head}<div className="notice info">This module is not enabled for your firm.</div></>;
 
   return (

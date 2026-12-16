@@ -205,7 +205,7 @@ test('S02 Manual screening: exact, alias, partial and below-threshold results; l
   assert.equal(r.body.hits[0].entry.primaryName, 'ZALTORIN VEXMARR QUELLOS');
   hitId = r.body.hits[0].id;
   assert.deepEqual(r.body.listsUsed.map((l: any) => l.source), ['UN']);
-  assert.deepEqual(r.body.listsMissing, ['UAE'], 'a result never silently covers the UAE list');
+  assert.deepEqual(r.body.listsMissing, ['UAE', 'OFAC', 'EU', 'UK'], 'a result never silently covers a list that was not loaded');
   assert.ok(r.body.listsUsed[0].fetchedAt && r.body.listsUsed[0].versionId);
 
   const alias = await maker.client.post('/firm/sanctions/screen', { name: 'z vexmar aldoun' });
@@ -363,7 +363,7 @@ test('S09 Reports show the real screening result; CDD reports without M02 still 
   await mk(orgB, true);
   const rep = await officer.client.get('/firm/reports/customers');
   const row = rep.body.rows.find((x: any) => x.customerNumber === caseA.number);
-  assert.match(row.screening, /^Pending review \(screened \d{4}-\d{2}-\d{2}; UN and UAE lists\)$/, 'both lists were loaded by the scheduler test before this');
+  assert.match(row.screening, /^Pending review \(screened \d{4}-\d{2}-\d{2}; lists not available: OFAC, EU, UK\)$/, 'UN and UAE were loaded by the scheduler test before this; the other three were not');
   assert.equal(rep.body.screening.enabled, true);
   const draftRow = rep.body.rows.find((x: any) => x.status === 'DRAFT');
   assert.equal(draftRow.screening, 'Not screened');
@@ -414,7 +414,7 @@ test('S10 UAE Local Terrorist List: found through the official page, stored once
   const uae = latin.body.hits.find((h: any) => h.source === 'UAE');
   assert.equal(uae.score, 100);
   assert.equal(uae.birthYearMatch, 'MATCH');
-  assert.deepEqual(latin.body.listsMissing, [], 'both official lists were covered');
+  assert.deepEqual(latin.body.listsMissing, ['OFAC', 'EU', 'UK'], 'UN and UAE were covered; the other lists were not loaded in this test and the result says so');
   assert.deepEqual(latin.body.listsUsed.map((l: any) => l.source).sort(), ['UAE', 'UN']);
   const arabic = await officer.client.post('/firm/sanctions/screen', { name: 'خروان زلتق بحريم' });
   assert.equal(arabic.body.hits[0].source, 'UAE');

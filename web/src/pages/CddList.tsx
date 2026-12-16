@@ -29,7 +29,7 @@ function Rows({ items, extra }: { items: any[]; extra?: boolean }) {
 
 function NotEnabled({ error }: { error: unknown }) {
   if ((error as ApiError)?.code === 'MODULE_NOT_ENABLED') {
-    return <div className="card placeholder"><h1>M01 · CDD is not enabled</h1><p className="muted">Your organization has no active entitlement for this module. Contact the vendor's Master Configurer.</p></div>;
+    return <div className="card placeholder"><h1>Onboarding is not enabled</h1><p className="muted">Your organization has no active entitlement for this module. Contact the vendor's Master Configurer.</p></div>;
   }
   return <ErrorNote error={error} />;
 }
@@ -70,7 +70,10 @@ export function CddDashboard() {
   return (
     <>
       <div className="head">
-        <div><h1>CDD dashboard</h1><div className="muted">{isMaker && me.roles.length === 1 ? 'Records you created.' : 'Records in your organization that your role may see.'}</div></div>
+        <div><h1>Onboarding</h1><div className="muted">{isMaker && me.roles.length === 1 ? 'Records you created.' : 'Records in your organization that your role may see.'}</div></div>
+        <div className="row">
+          {me.roles.some((r) => ['CDD_CHECKER', 'BUSINESS_HEAD', 'COMPLIANCE_OFFICER'].includes(r)) && <Link className="btn gold" to="/cdd-tasks">My approval tasks</Link>}
+        </div>
         {isMaker && (
           <div className="row">
             {templates.map((t) => <button key={t.customerType} className="primary" onClick={() => create(t.customerType)} title={`${t.name} · v${t.version}`}>+ New {label(t.customerType).toLowerCase()} CDD</button>)}

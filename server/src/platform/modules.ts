@@ -5,19 +5,21 @@ import { HttpError, tenantOf } from './http.ts';
 
 /** Stable module identifiers. M01 and M10 are implemented; everything else is a labelled placeholder. */
 export const MODULE_CATALOG: { id: string; name: string; description: string; status: 'IMPLEMENTED' | 'NOT_IMPLEMENTED'; version: string | null }[] = [
-  { id: 'M01', name: 'CDD, UBO and EDD', description: 'Configurable CDD forms, related parties, evidence and maker-checker approval.', status: 'IMPLEMENTED', version: '0.1.0' },
-  { id: 'M02', name: 'Sanctions Screening', description: 'Name screening against the UN Consolidated List and the UAE Local Terrorist List (both refreshed hourly) with reviewer decisions and daily re-screening.', status: 'IMPLEMENTED', version: '0.1.0' },
+  { id: 'M01', name: 'Onboarding', description: 'Customer onboarding: CDD forms, document upload with reading, screening and risk assessment buttons, and maker-checker approval.', status: 'IMPLEMENTED', version: '0.1.0' },
+  { id: 'M02', name: 'Screening', description: 'Name screening against the UN, UAE, OFAC, EU and UK lists (refreshed hourly) plus public-domain adverse media, with reviewer decisions, PDF reports and daily re-screening.', status: 'IMPLEMENTED', version: '0.1.0' },
     { id: 'M03', name: 'Customer Risk Assessment', description: 'Rule-based customer risk rating from approved CDD answers, country lists and sanctions-screening results, with the reasons for every rating.', status: 'IMPLEMENTED', version: '0.1.0' },
   { id: 'M04', name: 'PEP / Adverse Media Screening', description: 'Licensed PEP and adverse-media checks.', status: 'NOT_IMPLEMENTED', version: null },
   { id: 'M05', name: 'Periodic Review & Monitoring', description: 'Review dates, overdue records and re-assessments.', status: 'NOT_IMPLEMENTED', version: null },
   { id: 'M06', name: 'Alerts & Investigations', description: 'Case creation, triage, escalation and resolution.', status: 'NOT_IMPLEMENTED', version: null },
-  { id: 'M07', name: 'SAR / STR Preparation', description: 'Internal suspicious-activity report drafting and approval.', status: 'NOT_IMPLEMENTED', version: null },
+  { id: 'M07', name: 'goAML SAR / STR', description: 'Fillable SAR / STR in the goAML layout, filled from the customer record, exported to Word with a customer folder of documents.', status: 'IMPLEMENTED', version: '0.1.0' },
   { id: 'M08', name: 'Regulatory Reporting', description: 'Sector-specific regulatory report preparation.', status: 'NOT_IMPLEMENTED', version: null },
-  { id: 'M09', name: 'Policies & Procedures', description: 'Policy versions and approval chains.', status: 'NOT_IMPLEMENTED', version: null },
+  { id: 'M09', name: 'Policies & Procedures', description: 'Central library of policies and procedures by category, newest first.', status: 'IMPLEMENTED', version: '0.1.0' },
   { id: 'M10', name: 'Document Retention / Cloud Archive', description: 'Encrypted archive of approved CDD evidence, retention rules and legal holds. Cloud storage: NOT IMPLEMENTED.', status: 'IMPLEMENTED', version: '0.1.0' },
   { id: 'M11', name: 'AML Training Register', description: 'Training records, certificates and reminders.', status: 'NOT_IMPLEMENTED', version: null },
   { id: 'M12', name: 'Enterprise-Wide Risk Assessment', description: 'Organization-level ML/TF/PF risk assessment.', status: 'NOT_IMPLEMENTED', version: null },
   { id: 'M13', name: 'Compliance Dashboard / Reports', description: 'Date-range customer reports and per-customer detail reports with Excel and PDF export. Dashboard KPIs and screening results: NOT IMPLEMENTED.', status: 'IMPLEMENTED', version: '0.1.0' },
+  { id: 'M15', name: '360 Database', description: 'Search a customer by name, passport, national ID, phone or e-mail and see everything held about them.', status: 'IMPLEMENTED', version: '0.1.0' },
+  { id: 'M16', name: 'Document Reader', description: 'Upload several documents, read the details with AI into editable fields, and produce a PDF.', status: 'IMPLEMENTED', version: '0.1.0' },
   { id: 'M14', name: 'Compliance Governance', description: 'Appointments, approvals and governance evidence.', status: 'NOT_IMPLEMENTED', version: null },
 ];
 

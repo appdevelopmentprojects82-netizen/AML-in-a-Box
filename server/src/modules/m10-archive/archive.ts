@@ -20,10 +20,17 @@ export const RETENTION_CLASSES = [
   { id: 'TRADE_LICENCE', label: 'Trade licences', hasSource: true },
   { id: 'OTHER', label: 'Other documents', hasSource: true },
 ] as const;
+/** The kind of document decides its retention class. */
+const CLASS_BY_DOC_TYPE: Record<string, string> = {
+  passport: 'PASSPORT', emirates_id: 'EMIRATES_ID', national_id: 'EMIRATES_ID', trade_license: 'TRADE_LICENCE',
+  bank_statement: 'FINANCIAL', investment_portfolio: 'FINANCIAL', shares_holding: 'FINANCIAL', company_financials: 'FINANCIAL', other_financial: 'FINANCIAL',
+};
 export const CLASS_IDS = RETENTION_CLASSES.map((c) => c.id);
 export const START_EVENTS = ['CDD_APPROVAL', 'DOCUMENT_UPLOAD'] as const;
 /** Owner decision: editable default, NOT a verified legal rule. */
-export const DEFAULT_RETENTION_YEARS = 10;
+export const DEFAULT_RETENTION_YEARS = 100;
+/** Approved and rejected onboarding records are archived indefinitely; 100 years is the longest period the archive supports. */
+export const INDEFINITE_YEARS = 100;
 
 export interface ArchiveCtx { db: Db; store: DocumentStore; archive: ArchiveStore }
 
@@ -69,7 +76,7 @@ export interface RunSummary {
  * The original stays where it is. Nothing is copied unless M10 is enabled and this function is called
  * (automatically on CDD approval, or by an explicit migration started by a Compliance Officer).
  */
-export function runArchive(ctx: ArchiveCtx, orgId: string, opts: { revisionId?: string; trigger: 'AUTO_ON_APPROVAL' | 'MANUAL_MIGRATION'; actor: AuthUser | null }): RunSummary {
+export function runArchive(ctx: ArchiveCtx, orgId: string, opts: { revisionId?: string; trigger: 'AUTO_ON_APPROVAL' | 'AUTO_ON_REJECTION' | 'MANUAL_MIGRATION'; actor: AuthUser | null }): RunSummary {
   const { db, store, archive } = ctx;
   const startedAt = now();
   const evidence = listCddEvidenceV1(db, orgId, { revisionId: opts.revisionId });
@@ -88,7 +95,7 @@ export function runArchive(ctx: ArchiveCtx, orgId: string, opts: { revisionId?: 
       const content = readCddEvidenceContentV1(db, store, orgId, ev.documentId);
       if (!content) { failures.push({ documentId: ev.documentId, reason: 'SOURCE_MISSING' }); continue; }
       if (sha256(content) !== ev.sha256) { failures.push({ documentId: ev.documentId, reason: 'SOURCE_CHECKSUM_MISMATCH' }); continue; }
-      const classId = map[ev.categoryId] ?? 'OTHER';
+      const classId = CLASS_BY_DOC_TYPE[ev.docType ?? ''] ?? map[ev.categoryId] ?? 'OTHER';
       const policy = policies.get(classId as any)!;
       const id = newId();
       const obj = archive.put(orgId, classId, new Date(), content, id);
@@ -104,7 +111,7 @@ export function runArchive(ctx: ArchiveCtx, orgId: string, opts: { revisionId?: 
     id: null, trigger: opts.trigger, eligible: evidence.length, archived: stored.length, alreadyArchived, failed: failures.length, failures,
   };
   // An approval with nothing new to archive leaves no run behind.
-  if (opts.trigger === 'AUTO_ON_APPROVAL' && stored.length === 0 && failures.length === 0) return summary;
+  if (opts.trigger !== 'MANUAL_MIGRATION' && stored.length === 0 && failures.length === 0) return summary;
 
   const runId = newId();
   tx(db, () => {
