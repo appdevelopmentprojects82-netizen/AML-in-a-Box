@@ -157,7 +157,6 @@ function AdverseMedia({ m }: { m: any }) {
     : m.status === 'CLEAR' ? <span className="badge ACTIVE">No Match Found</span> : <span className="badge REJECTED">{m.findings.length} adverse finding{m.findings.length === 1 ? '' : 's'}</span>;
   return (
     <Collapse title="Public-domain adverse media screening" badge={badge}>
-      <p className="muted small" style={{ marginTop: 0 }}>Search of global and regional news, investigative and legal sites, Iran-watch sources, customs data and vessel sites for financial crime, money laundering, fraud, corruption, sanctions and similar matters. {m.model ? `Searched ${fmt(m.runAt)} by ${m.model}.` : ''} Only articles the AI judged to be about this person are listed, so there is no true or false match to record. They are leads to be read by a person, not proof.</p>
       {m.status === 'NOT_CONFIGURED' && <div className="notice warn">{m.summary}</div>}
       {m.status === 'FAILED' && <div className="notice bad">{m.summary}</div>}
       {m.status === 'CLEAR' && <div className="notice ok" style={{ marginBottom: 0 }}><b>No Match Found</b></div>}
