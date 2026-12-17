@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { api, fmt, label } from '../api';
+import { api, fmt, fmtDate, label } from '../api';
 import { ErrorNote, useSession } from '../App';
 
 const STATUS_BADGE: Record<string, string> = { RETAINED: 'ACTIVE', ON_LEGAL_HOLD: 'RETURNED', RETENTION_PERIOD_ENDED: 'REJECTED' };
 const STATUS_TEXT: Record<string, string> = { RETAINED: 'Retained', ON_LEGAL_HOLD: 'On legal hold', RETENTION_PERIOD_ENDED: 'Retention period ended' };
 const EVENT_TEXT: Record<string, string> = { CDD_APPROVAL: 'CDD approval date', DOCUMENT_UPLOAD: 'Document upload date' };
-const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
+const day = (iso: string) => fmtDate(iso);
 const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
 export const ARCHIVE_ROLES = ['COMPLIANCE_OFFICER', 'READ_ONLY_AUDITOR', 'CDD_MAKER', 'CDD_CHECKER'];

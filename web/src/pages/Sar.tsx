@@ -3,9 +3,12 @@ import type { FormEvent, ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, download, fmt, label } from '../api';
 import { ErrorNote, useSession } from '../App';
+import { DateInput } from '../components/FormRenderer';
 
 type Sar = any;
-const T = ({ v, set, ...rest }: { v: string; set: (s: string) => void; type?: string; ph?: string }) => <input type={rest.type ?? 'text'} value={v} placeholder={rest.ph} onChange={(e) => set(e.target.value)} />;
+const T = ({ v, set, ...rest }: { v: string; set: (s: string) => void; type?: string; ph?: string }) => rest.type === 'date'
+  ? <DateInput value={v} set={set} noFuture={false} />
+  : <input type={rest.type ?? 'text'} value={v} placeholder={rest.ph} onChange={(e) => set(e.target.value)} />;
 const L = ({ t, children, wide }: { t: string; children: ReactNode; wide?: boolean }) => <label className="f" style={wide ? { gridColumn: '1 / -1' } : undefined}>{t}{children}</label>;
 
 /** M07: SAR / STR drafting. Choose a client to fill the form from the CDD record; what a person must judge stays blank. */

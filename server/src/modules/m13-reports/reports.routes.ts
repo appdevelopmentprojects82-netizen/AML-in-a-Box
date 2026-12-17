@@ -8,7 +8,7 @@ import type { Deps } from '../../platform/http.ts';
 import { isEntitled } from '../../platform/modules.ts';
 import { getCddCaseDetailV1, visibleCddCustomersV1 } from '../m01-cdd/contracts.ts';
 import { archivedItemsForCustomerV1 } from '../m10-archive/archive.ts';
-import { RISK, SCREENING, customerReport, parseFilter, riskTexts, screeningTexts, searchCustomers } from './report-data.ts';
+import { RISK, SCREENING, customerReport, filterOptions, parseFilter, riskTexts, screeningTexts, searchCustomers } from './report-data.ts';
 import { customerDetailPdf, customerDetailXlsx, customerListPdf, customerListXlsx } from './report-files.ts';
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -38,6 +38,8 @@ export function reportRoutes(deps: Deps): Router {
   const stamp = () => new Date().toISOString().slice(0, 10);
 
   // ---- customer report for a date range --------------------------------------------------------
+
+  r.get('/filter-options', (_req, res) => res.json(filterOptions(db, tenantOf(res), currentUser(res))));
 
   r.get('/customers', (req, res) => {
     const f = parseFilter(req.query);

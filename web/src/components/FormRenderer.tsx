@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { FieldDef, SectionDef, TemplateDefinition } from '../api';
-import { CURRENCIES, countryName, isShown } from '../api';
+import { CURRENCIES, PHONE_HELP, countryName, fmtDate, isShown, normalizePhone } from '../api';
 
 export type Answers = Record<string, any>;
 export type ErrorMap = Record<string, string>;
@@ -23,13 +23,10 @@ export const newItemId = () =>
   typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `i${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 const isEmpty = (v: unknown) => v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const pad = (n: number) => String(n).padStart(2, '0');
 const amountText = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const dateText = (iso: string) => {
-  const [y, m, d] = iso.split('-').map(Number);
-  return y && m && d ? `${d} ${MONTHS[m - 1]} ${y}` : iso;
-};
+const dateText = (iso: string) => fmtDate(iso);
 
 /**
  * Day / month / year lists instead of the browser's calendar, so any past year is one scroll away.
@@ -73,6 +70,19 @@ export function DateInput({ value, set, noFuture }: { value: string; set: (v: st
         {years.map((y) => <option key={y} value={y}>{y}</option>)}
       </select>
     </div>
+  );
+}
+
+/** Phone: typed freely, tidied into +<country code><number> when the field is left; a number that cannot be tidied is flagged. */
+function PhoneInput({ value, set }: { value: string; set: (v: string) => void }) {
+  const [bad, setBad] = useState(false);
+  return (
+    <>
+      <input type="tel" inputMode="tel" placeholder="+971551234567" value={value} maxLength={30}
+        onChange={(e) => { setBad(false); set(e.target.value); }}
+        onBlur={() => { const n = normalizePhone(value); if (n === null) setBad(true); else if (n !== value) set(n); }} />
+      <span className={bad ? 'err' : 'help'}>{bad ? `Not a valid phone number. ${PHONE_HELP}` : PHONE_HELP}</span>
+    </>
   );
 }
 
@@ -165,7 +175,9 @@ function Input({ f, value, set, countries, docs }: { f: FieldDef; value: any; se
           {docs.map((d) => <option key={d.id} value={d.id}>{d.fileName}</option>)}
         </select>
       );
-    default: return <input type="text" value={value ?? ''} maxLength={f.maxLength ?? 500} onChange={(e) => set(f.dataRole === 'NATIONAL_ID_NUMBER' ? e.target.value.replace(/[\s-]/g, '') : e.target.value)} />;
+    default:
+      if (f.dataRole === 'PHONE') return <PhoneInput value={value ?? ''} set={set} />;
+      return <input type="text" value={value ?? ''} maxLength={f.maxLength ?? 500} onChange={(e) => set(f.dataRole === 'NATIONAL_ID_NUMBER' ? e.target.value.replace(/[\s-]/g, '') : e.target.value)} />;
   }
 }
 
@@ -174,11 +186,15 @@ export function FormRenderer({ definition, answers, onChange, readOnly, errors =
   const fieldsOf = (s: SectionDef, item: any) => s.fields.filter((f) => (!f.deprecated || (readOnly && !isEmpty(item?.[f.id]))) && isShown(f, item));
 
   const block = (s: SectionDef, item: any, path: string, setItem: (next: any) => void) => {
-    const fields = fieldsOf(s, item);
+    const all = fieldsOf(s, item);
+    // A currency drop-down that belongs to an amount is shown beside the amount, not as a separate question.
+    const paired = new Set(all.filter((f) => f.currencyFieldId).map((f) => f.currencyFieldId));
+    const fields = all.filter((f) => !paired.has(f.id));
     if (readOnly) {
       return (
         <dl className="ro">
-          {fields.map((f) => [<dt key={`${f.id}-t`}>{f.label}</dt>, <dd key={`${f.id}-d`}>{display(f, item?.[f.id], documents)}</dd>])}
+          {fields.map((f) => [<dt key={`${f.id}-t`}>{f.label}</dt>,
+            <dd key={`${f.id}-d`}>{f.currencyFieldId && !isEmpty(item?.[f.id]) ? `${item?.[f.currencyFieldId] ?? ''} ${display(f, item?.[f.id], documents)}`.trim() : display(f, item?.[f.id], documents)}</dd>])}
         </dl>
       );
     }
@@ -192,7 +208,15 @@ export function FormRenderer({ definition, answers, onChange, readOnly, errors =
               <label className="f">
                 {f.label} {f.required && <span className="req" title="Required">*</span>}
                 {f.help && <span className="help">{f.help}</span>}
-                <Input f={f} value={item?.[f.id]} set={(v) => setItem({ ...item, [f.id]: v })} countries={countries} docs={documents} />
+                {f.currencyFieldId ? (
+                  <div className="amtrow">
+                    <select aria-label="Currency" value={item?.[f.currencyFieldId] ?? ''} onChange={(e) => setItem({ ...item, [f.currencyFieldId!]: e.target.value })}>
+                      <option value="">Currency…</option>
+                      {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                    <Input f={f} value={item?.[f.id]} set={(v) => setItem({ ...item, [f.id]: v })} countries={countries} docs={documents} />
+                  </div>
+                ) : <Input f={f} value={item?.[f.id]} set={(v) => setItem({ ...item, [f.id]: v })} countries={countries} docs={documents} />}
               </label>
               {err && <div className="err">{err}</div>}
               {hint && (

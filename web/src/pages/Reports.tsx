@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { api, fmt, label } from '../api';
+import { api, fmt, fmtDate, label } from '../api';
 import { ErrorNote, useSession } from '../App';
 import { DateInput } from '../components/FormRenderer';
 
@@ -13,6 +13,7 @@ const STATUSES = ['DRAFT', 'PENDING_APPROVAL', 'RETURNED_FOR_AMENDMENT', 'APPROV
 const RISK_NOTE = 'Risk rating = the latest risk assessment (module M03) from the approved CDD, the firm country lists and the sanctions result. "Not assessed" or "Incomplete" means there is no rating, never a guess.';
 const SCREENING_NOTE = 'Screening final result = the latest sanctions screening of the customer name (module M02), decided by a Compliance Officer as true or false match. The lists covered are named in each result. "Not screened" or "Not available" means there is no result, never a guess.';
 
+const EMPTY_FILTER = { from: '', to: '', basis: 'created', status: '', type: '', nationality: '', residenceStatus: '', residence: '', occupation: '', incomeType: '', risk: '', screening: '' };
 function qs(o: Record<string, string>) {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(o)) if (v) p.set(k, v);
@@ -113,7 +114,7 @@ function DetailReport({ id, onClose }: { id: string; onClose: () => void }) {
             <thead><tr><th>File</th><th>Retention class</th><th>Archived</th><th>Retain until</th><th>Status</th></tr></thead>
             <tbody>
               {d.archive.map((a: any, i: number) => (
-                <tr key={i}><td>{a.fileName}</td><td>{label(a.classId)}</td><td>{fmt(a.archivedAt)}</td><td>{new Date(a.retainUntil).toLocaleDateString(undefined, { dateStyle: 'medium' })}</td><td>{label(a.status)}</td></tr>
+                <tr key={i}><td>{a.fileName}</td><td>{label(a.classId)}</td><td>{fmt(a.archivedAt)}</td><td>{fmtDate(a.retainUntil)}</td><td>{label(a.status)}</td></tr>
               ))}
               {d.archive.length === 0 && <tr><td colSpan={5} className="muted">Nothing archived yet.</td></tr>}
             </tbody>
@@ -141,7 +142,8 @@ export function ReportsPage() {
   const { modules } = useSession();
   const enabled = !!modules.find((m) => m.id === 'M13')?.enabled;
   const [tab, setTab] = useState<'range' | 'search'>('range');
-  const [f, setF] = useState({ from: '', to: '', basis: 'created', status: '', type: '' });
+  const [f, setF] = useState(EMPTY_FILTER);
+  const [opts, setOpts] = useState<{ nationalities: { code: string; name: string }[]; residences: { code: string; name: string }[]; occupations: string[] }>({ nationalities: [], residences: [], occupations: [] });
   const [report, setReport] = useState<{ total: number; rows: Line[]; generatedAt: string } | null>(null);
   const [q, setQ] = useState('');
   const [found, setFound] = useState<Line[] | null>(null);
@@ -152,7 +154,7 @@ export function ReportsPage() {
     setError(null);
     try { setReport(await api('GET', `/firm/reports/customers${qs(filter)}`)); } catch (e) { setError(e); }
   }, [f]);
-  useEffect(() => { if (enabled) run(); /* first load: whole history */ }, [enabled]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (enabled) { run(); api('GET', '/firm/reports/filter-options').then(setOpts).catch(() => {}); } /* first load: whole history */ }, [enabled]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const search = async (e?: FormEvent) => {
     e?.preventDefault();
@@ -177,7 +179,7 @@ export function ReportsPage() {
       {tab === 'range' && (
         <>
           <div className="card">
-            <h2>Choose the period</h2>
+            <h2>Choose the period and the customers</h2>
             <div className="grid3">
               <div><div className="f" style={{ fontWeight: 600, fontSize: 13 }}>From</div><DateInput value={f.from} set={(v) => setF({ ...f, from: v })} noFuture /></div>
               <div><div className="f" style={{ fontWeight: 600, fontSize: 13 }}>To</div><DateInput value={f.to} set={(v) => setF({ ...f, to: v })} noFuture /></div>
@@ -194,9 +196,40 @@ export function ReportsPage() {
                   <option value="">Individuals and companies</option><option value="INDIVIDUAL">Individual</option><option value="COMPANY">Company</option>
                 </select></label>
             </div>
+            <h3 style={{ marginBottom: 6 }}>Narrow the report</h3>
+            <div className="grid3">
+              <label className="f">Nationality
+                <select value={f.nationality} onChange={(e) => setF({ ...f, nationality: e.target.value })}>
+                  <option value="">All nationalities</option>{opts.nationalities.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+                </select></label>
+              <label className="f">Residence status
+                <select value={f.residenceStatus} onChange={(e) => setF({ ...f, residenceStatus: e.target.value })}>
+                  <option value="">Resident and non-resident</option><option value="UAE_RESIDENT">UAE resident</option><option value="NON_RESIDENT">Non-resident (lives outside the UAE)</option>
+                </select></label>
+              <label className="f">Country of residence
+                <select value={f.residence} onChange={(e) => setF({ ...f, residence: e.target.value })}>
+                  <option value="">All countries</option>{opts.residences.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+                </select></label>
+              <label className="f">Occupation
+                <select value={f.occupation} onChange={(e) => setF({ ...f, occupation: e.target.value })}>
+                  <option value="">All occupations</option>{opts.occupations.map((o) => <option key={o} value={o}>{o}</option>)}
+                </select></label>
+              <label className="f">Salaried or self-employed
+                <select value={f.incomeType} onChange={(e) => setF({ ...f, incomeType: e.target.value })}>
+                  <option value="">Either</option><option value="salaried">Salaried</option><option value="self_employed">Self-employed</option>
+                </select></label>
+              <label className="f">Risk rating
+                <select value={f.risk} onChange={(e) => setF({ ...f, risk: e.target.value })}>
+                  <option value="">Any rating</option><option value="LOW">Low</option><option value="MEDIUM">Medium</option><option value="HIGH">High</option><option value="RESTRICTED">Restricted</option><option value="NOT_ASSESSED">Not assessed</option>
+                </select></label>
+              <label className="f">Screening result
+                <select value={f.screening} onChange={(e) => setF({ ...f, screening: e.target.value })}>
+                  <option value="">Any result</option><option value="NO_MATCH">No match</option><option value="PENDING_REVIEW">Pending review</option><option value="TRUE_MATCH">True match</option><option value="FALSE_MATCH">False match</option><option value="NOT_SCREENED">Not screened</option>
+                </select></label>
+            </div>
             <div className="row" style={{ marginTop: 12 }}>
               <button className="primary" onClick={() => run()}>Show report</button>
-              <button onClick={() => { const c = { from: '', to: '', basis: 'created', status: '', type: '' }; setF(c); run(c); }}>Clear</button>
+              <button onClick={() => { setF(EMPTY_FILTER); run(EMPTY_FILTER); }}>Clear</button>
               <a className="btn" href={`/api/v1/firm/reports/customers.xlsx${qs(f)}`}>Download Excel</a>
               <a className="btn" href={`/api/v1/firm/reports/customers.pdf${qs(f)}`}>Download PDF</a>
             </div>

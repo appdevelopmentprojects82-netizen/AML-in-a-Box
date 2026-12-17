@@ -339,7 +339,7 @@ test('K10 Reports show the risk rating: list, Excel, PDF and detail; "Not assess
 
   const hit = rows.rows.find((r: any) => r.name === 'Zaltorin Vexmarr');
   const d = (await officer.client.get(`/firm/reports/customers/${hit.customerId}`)).body;
-  assert.match(d.risk.text, /^Restricted \(Section 1 Low, Section 2 Restricted; assessed \d{4}-\d{2}-\d{2}\)$/);
+  assert.match(d.risk.text, /^Restricted \(Section 1 Low, Section 2 Restricted; assessed \d{2}-[A-Z][a-z]{2}-\d{4}\)$/);
   const dx = new ExcelJS.Workbook();
   await dx.xlsx.load((await officer.client.get(`/firm/reports/customers/${hit.customerId}/detail.xlsx`)).body);
   assert.match(JSON.stringify(dx.getWorksheet('Customer')!.getSheetValues()), /Risk rating.*Restricted/);

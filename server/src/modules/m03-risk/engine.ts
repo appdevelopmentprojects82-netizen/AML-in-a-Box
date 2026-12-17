@@ -41,8 +41,10 @@ export interface SanctionedBank { name: string; country: string }
 export interface RiskRules {
   sanctioned: string[];
   highRisk: string[];
-  /** Country-risk rating per country from the country-risk table (IBM-style Low / Medium / High). Missing = no rating on file. */
+  /** Country-risk rating per country from the country-risk table (Basel AML Index: Low / Medium / High). Missing = no rating on file. */
   countryRatings: Record<string, 'LOW' | 'MEDIUM' | 'HIGH'>;
+  /** Basel AML Index score (0 to 10, 10 = highest risk) behind the rating, when the table holds one. */
+  countryScores?: Record<string, number>;
   currencyRules: CurrencyRule[];
   sanctionedBanks: SanctionedBank[];
 }
@@ -94,6 +96,7 @@ export interface Assessment {
 }
 
 const isSanctioned = (c: string | null, r: RiskRules) => !!c && r.sanctioned.includes(c);
+const scoreNote = (c: string, r: RiskRules) => (r.countryScores?.[c] !== undefined ? ` (Basel AML Index score ${r.countryScores[c].toFixed(2)} of 10)` : '');
 export function countryRating(c: string, r: RiskRules): { rating: Rating; known: boolean } {
   if (r.highRisk.includes(c)) return { rating: 'HIGH', known: true };
   const x = r.countryRatings[c];
@@ -115,7 +118,7 @@ function personRating(nat: string, residence: string, rules: RiskRules, name: (c
     return { rating, reason };
   }
   const c = countryRating(nat, rules);
-  return { rating: c.rating, reason: c.known ? `${name(nat)} has a ${ratingText(c.rating)} country-risk rating` : `${name(nat)} has no country-risk rating on file, so it is treated as Low` };
+  return { rating: c.rating, reason: c.known ? `${name(nat)} has a ${ratingText(c.rating)} country-risk rating${scoreNote(nat, rules)}` : `${name(nat)} has no country-risk rating on file, so it is treated as Low` };
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -159,7 +162,7 @@ export function assess(inp: RiskInputs, rules: RiskRules, name: (code: string) =
     } else {
       const c = countryRating(inp.residence, rules);
       factors.push({ key: 'RESIDENCE', label: company ? 'Country of operation' : 'Country of residence', value: name(inp.residence), rating: c.rating,
-        reason: c.known ? `${name(inp.residence)} has a ${ratingText(c.rating)} country-risk rating` : `${name(inp.residence)} has no country-risk rating on file, so it is treated as Low` });
+        reason: c.known ? `${name(inp.residence)} has a ${ratingText(c.rating)} country-risk rating${scoreNote(inp.residence, rules)}` : `${name(inp.residence)} has no country-risk rating on file, so it is treated as Low` });
     }
   }
   if (company) {
@@ -189,7 +192,7 @@ export function assess(inp: RiskInputs, rules: RiskRules, name: (code: string) =
   add('SANCTIONED_FLOWS', 'Earns or remits money to/from a sanctioned country', inp.sanctionedFlows, 'RESTRICTED', 'Answered Yes in the CDD form');
   add('PEP', 'Customer is a politically exposed person (PEP)', inp.pep, 'RESTRICTED', 'Answered Yes in the CDD form');
   add('ADVERSE_NEWS', 'Adverse news or adverse media about the customer', inp.adverseNews === null ? (inp.adverseMediaTrue ? true : null) : inp.adverseNews || inp.adverseMediaTrue, 'RESTRICTED',
-    inp.adverseMediaTrue ? 'A Compliance Officer recorded a true adverse-media match' : 'Answered Yes in the CDD form');
+    inp.adverseMediaTrue ? 'The adverse-media search found articles the AI judged to be about the customer' : 'Answered Yes in the CDD form');
   add('CASH', 'Payment in cash', inp.paymentMode === null && inp.cashUse === null ? null : inp.paymentMode === 'cash' || inp.cashUse === true, 'RESTRICTED', 'Cash is used for part or all of the amount');
   const currencyHit = inp.currency ? rules.currencyRules.filter((c) => c.currency === inp.currency && linked.has(c.country)) : [];
   add('CURRENCY', 'Dealing in a restricted currency of a linked country', inp.currency ? currencyHit.length > 0 : null,

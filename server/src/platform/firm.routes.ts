@@ -5,7 +5,7 @@ import { auditDto } from './audit.ts';
 import { requireRole } from './auth.ts';
 import { currentUser, int, tenantOf } from './http.ts';
 import type { Deps } from './http.ts';
-import { createOrgUser, listOrgUsers, resetOrgUserPassword, updateOrgUser } from './users.routes.ts';
+import { createOrgUser, listOrgUsers, resetOrgUserPassword, updateOrgUser, userAllowance } from './users.routes.ts';
 
 /** Recorded in the system log but hidden from the firm's audit page. */
 export const OPERATIONAL_ACTIONS = [
@@ -26,6 +26,7 @@ export function firmPlatformRoutes(deps: Deps): Router {
   // -- delegated user administration (FIRM_ADMIN). Tenant is always the admin's own organization.
   const admin = requireRole('FIRM_ADMIN');
   r.get('/admin/users', admin, (_req, res) => res.json(listOrgUsers(db, tenantOf(res))));
+  r.get('/admin/user-allowance', admin, (_req, res) => res.json(userAllowance(db, tenantOf(res))));
   r.post('/admin/users', admin, (req, res) => {
     res.status(201).json(createOrgUser(db, currentUser(res), tenantOf(res), req.body));
   });

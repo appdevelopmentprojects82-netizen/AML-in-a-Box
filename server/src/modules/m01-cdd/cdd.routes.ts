@@ -223,14 +223,34 @@ export function cddRoutes(deps: Deps): Router {
     res.json({ total, page, pageSize, items: rows.map(listRow) });
   });
 
-  r.get('/tasks', (_req, res) => {
-    const user = currentUser(res);
+  /** Cases waiting for this person to approve, return or reject (never ones they submitted themselves). */
+  const approvalTasks = (user: AuthUser, orgId: string) => {
     const rows = all(db, `SELECT c.*, u.display_name AS maker_name, r.route_id, r.current_level, r.maker_id, r.submitted_at
                           FROM cdd_customers c JOIN cdd_revisions r ON r.id = c.current_revision_id JOIN users u ON u.id = r.maker_id
-                          WHERE c.org_id = ? AND c.status = 'PENDING_APPROVAL' ORDER BY r.submitted_at`, tenantOf(res));
-    res.json(rows
+                          WHERE c.org_id = ? AND c.status = 'PENDING_APPROVAL' ORDER BY r.submitted_at`, orgId);
+    return rows
       .filter((x) => x.maker_id !== user.id && user.roles.some((role) => routeSteps(x.route_id)[x.current_level - 1]?.roles.includes(role)))
-      .map((x) => ({ ...listRow(x), submittedAt: x.submitted_at, level: x.current_level })));
+      .map((x) => ({ ...listRow(x), submittedAt: x.submitted_at, level: x.current_level }));
+  };
+
+  r.get('/tasks', (_req, res) => res.json(approvalTasks(currentUser(res), tenantOf(res))));
+
+  /**
+   * The working queue. A maker sees only the cases that are in their hands now (a draft, an amendment draft, or a case a
+   * checker returned); a checker or other approver sees only the cases waiting for their decision. Anything already
+   * submitted, approved or rejected is not in the queue: it is in the dashboard.
+   */
+  r.get('/queue', (_req, res) => {
+    const user = currentUser(res);
+    const orgId = tenantOf(res);
+    const isMaker = user.roles.includes('CDD_MAKER');
+    const isApprover = user.roles.some((x) => ['CDD_CHECKER', 'BUSINESS_HEAD', 'COMPLIANCE_OFFICER'].includes(x));
+    const mine = isMaker
+      ? all(db, `SELECT c.*, u.display_name AS maker_name, r.submitted_at FROM cdd_customers c JOIN cdd_revisions r ON r.id = c.current_revision_id JOIN users u ON u.id = r.maker_id
+                  WHERE c.org_id = ? AND r.maker_id = ? AND c.status IN ('DRAFT', 'AMENDMENT_DRAFT', 'RETURNED_FOR_AMENDMENT') ORDER BY c.updated_at DESC`, orgId, user.id)
+          .map((x) => ({ ...listRow(x), submittedAt: x.submitted_at }))
+      : [];
+    res.json({ isMaker, isApprover, maker: mine, approvals: isApprover ? approvalTasks(user, orgId) : [] });
   });
 
   // ---- create / read ------------------------------------------------------------------------
@@ -394,7 +414,7 @@ export function cddRoutes(deps: Deps): Router {
     const extracted = [];
     for (const d of docs.slice(0, 10)) {
       try { extracted.push(await extractFile(d.original_name, READABLE[path.extname(d.original_name).toLowerCase()], store.readAll(d.storage_key))); }
-      catch (e: any) { extracted.push({ fileName: d.original_name, readable: false, documentType: null, fields: [], owners: [], links: [], notes: '', warnings: [`Could not be read: ${String(e?.message ?? e).slice(0, 160)}`] }); }
+      catch (e: any) { extracted.push({ fileName: d.original_name, readable: false, documentType: null, fields: [], owners: [], officers: [], links: [], notes: '', warnings: [`Could not be read: ${String(e?.message ?? e).slice(0, 160)}`] }); }
     }
     const merged = mergeDocuments(extracted.filter((x) => x.readable));
     cddAudit(user, 'CDD_AUTOFILL_RUN', c.id, { documents: docs.length, suggestions: merged.fields.length });

@@ -1,6 +1,7 @@
 import PDFDocument from 'pdfkit';
 import type { FieldDef, TemplateDefinition } from './template.ts';
 import type { TrailEntry } from './case-trail.ts';
+import { dmy, dmyTime } from '../../platform/dates.ts';
 
 export interface CddPdfInput {
   firmName: string;
@@ -15,10 +16,9 @@ export interface CddPdfInput {
   trail: TrailEntry[];
 }
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const regions = new Intl.DisplayNames(['en'], { type: 'region' });
 const words = (code: string) => code.toLowerCase().replaceAll('_', ' ').replace(/^./, (ch) => ch.toUpperCase());
-const stamp = (iso: string | null) => (iso ? `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC` : '-');
+const stamp = (iso: string | null) => dmyTime(iso);
 
 export function show(f: FieldDef, v: any, docs: CddPdfInput['documents']): string {
   if (v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0)) return '-';
@@ -28,7 +28,7 @@ export function show(f: FieldDef, v: any, docs: CddPdfInput['documents']): strin
     case 'multiselect': return (v as string[]).map((x) => f.options?.find((o) => o.value === x)?.label ?? x).join(', ');
     case 'country': try { return regions.of(v) ?? String(v); } catch { return String(v); }
     case 'document': return docs.find((d) => d.id === v)?.fileName ?? 'Attached document';
-    case 'date': { const [y, m, d] = String(v).split('-').map(Number); return y && m && d ? `${d} ${MONTHS[m - 1]} ${y}` : String(v); }
+    case 'date': return dmy(String(v));
     case 'number': return f.format === 'amount' && typeof v === 'number'
       ? v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : String(v);
     default: return String(v);
@@ -108,7 +108,7 @@ export function buildCddPdf(input: CddPdfInput): Promise<Buffer> {
   input.documents.forEach((d, i) => {
     const category = def.documentCategories.find((x) => x.id === d.categoryId)?.label ?? d.categoryId;
     row(`${i + 1}. ${d.fileName}`,
-      `${category} - ${Math.max(1, Math.round(d.sizeBytes / 1024))} KB${d.documentDate ? ` - dated ${d.documentDate}` : ''}\n` +
+      `${category} - ${Math.max(1, Math.round(d.sizeBytes / 1024))} KB${d.documentDate ? ` - dated ${dmy(d.documentDate)}` : ''}\n` +
       `Uploaded ${stamp(d.uploadedAt)} by ${d.uploadedBy}\nSHA-256 ${d.sha256}`);
   });
   doc.font('Helvetica-Oblique').fontSize(8).fillColor('#444').text('The files themselves are not included in this PDF.', { width }).fillColor('#000');

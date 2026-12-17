@@ -10,31 +10,49 @@ import type { AiBlock } from '../../platform/ai.ts';
 export const READABLE: Record<string, 'application/pdf' | 'image/jpeg' | 'image/png'> = { '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png' };
 
 export const FIELD_KEYS = ['fullName', 'dateOfBirth', 'placeOfBirth', 'nationality', 'passportNumber', 'passportIssueDate', 'passportExpiryDate',
-  'nationalIdNumber', 'nationalIdIssueDate', 'nationalIdExpiryDate', 'address', 'companyName', 'licenceNumber', 'incorporationDate', 'businessActivity'] as const;
+  'nationalIdNumber', 'nationalIdIssueDate', 'nationalIdExpiryDate', 'address', 'companyName', 'licenceNumber', 'incorporationDate', 'businessActivity', 'jurisdiction'] as const;
+/** Fields that belong to a company rather than to a person. */
+export const COMPANY_KEYS = new Set<string>(['companyName', 'licenceNumber', 'incorporationDate', 'businessActivity', 'jurisdiction']);
+/** What the reader calls each kind of document it recognises. */
+export const DOC_TYPES = ['passport', 'emirates_id', 'national_id', 'residence_visa', 'work_permit', 'green_card', 'trade_license', 'certificate_of_incorporation', 'certificate_of_incumbency', 'good_standing_certificate', 'moa_aoa', 'share_certificate', 'register_of_members', 'register_of_directors', 'registry_extract', 'bank_statement', 'financial_statement', 'other'] as const;
+export const IDENTITY_DOC_TYPES = new Set<string>(['passport', 'emirates_id', 'national_id', 'residence_visa', 'work_permit', 'green_card']);
+export const CORPORATE_DOC_TYPES = new Set<string>(['trade_license', 'certificate_of_incorporation', 'certificate_of_incumbency', 'good_standing_certificate', 'moa_aoa', 'share_certificate', 'register_of_members', 'register_of_directors', 'registry_extract']);
+export const OFFICER_ROLES = ['Director', 'Secretary', 'Manager', 'Authorised signatory', 'Partner', 'Registered agent', 'Other'] as const;
 export type FieldKey = (typeof FIELD_KEYS)[number];
 const DATE_KEYS = new Set<FieldKey>(['dateOfBirth', 'passportIssueDate', 'passportExpiryDate', 'nationalIdIssueDate', 'nationalIdExpiryDate', 'incorporationDate']);
 
 export interface ExtractedField { key: FieldKey; value: string; confidence: number; evidence: string; warnings: string[]; verifiedByMrz: boolean }
-export interface ExtractedOwner { name: string; percent: number | null; nationality: string | null; warnings: string[] }
+export interface ExtractedOwner { name: string; percent: number | null; percentText: string; shares: number | null; nationality: string | null; kind: 'person' | 'company' | null; roles: string[]; warnings: string[] }
+export interface ExtractedOfficer { name: string; role: string; kind: 'person' | 'company' | null; nationality: string | null }
 export interface OwnershipLink { owner: string; owned: string; percent: number | null }
 export interface ExtractedDocument {
-  fileName: string; readable: boolean; documentType: string | null; fields: ExtractedField[]; owners: ExtractedOwner[]; links: OwnershipLink[]; notes: string; warnings: string[];
+  fileName: string; readable: boolean; documentType: string | null; fields: ExtractedField[]; owners: ExtractedOwner[]; officers: ExtractedOfficer[]; links: OwnershipLink[]; notes: string; warnings: string[];
 }
 
 const SYSTEM = `You read identity, corporate and ownership documents for a compliance team. Extract ONLY what is printed on the document.
 Never guess, never infer, never fill a field from general knowledge. If a value is not clearly visible, leave it out.
+First recognise WHAT the document is, even when it is a photo, a scan or a screenshot of a website. Examples:
+- passport, Emirates ID, national ID, residence visa, work permit, green card (identity documents);
+- trade licence (UAE or other), certificate of incorporation, certificate of incumbency (BVI, Cayman, Seychelles and similar), certificate of good standing, memorandum and articles of association (MoA / AoA), share certificate, register of members / shareholders, register of directors;
+- a company-registry page or extract, such as a UK Companies House page (with "People", "Persons with significant control", "Officers"), a UAE DED / free-zone or MOEC register page, or an offshore registry page: use "registry_extract";
+- bank statement, financial statement, anything else: "other".
 Answer with ONE JSON object and nothing else, with these keys (omit any you cannot read):
 {
- "documentType": one of "passport","emirates_id","national_id","residence_visa","work_permit","green_card","trade_license","certificate_of_incorporation","certificate_of_incumbency","good_standing_certificate","moa_aoa","bank_statement","financial_statement","other",
+ "documentType": one of ${DOC_TYPES.map((t) => `"${t}"`).join(', ')},
  "fields": { "<key>": {"value": string, "confidence": number 0-1, "evidence": string (the exact text you read, max 120 chars)} },
- "owners": [{"name": string, "percent": number|null, "nationality": string|null}],
+ "owners": [{"name": string, "kind": "person"|"company", "percent": number|null, "percentText": string, "shares": number|null, "nationality": string|null, "roles": [string]}],
+ "totalShares": number|null,
+ "officers": [{"name": string, "kind": "person"|"company", "role": one of ${OFFICER_ROLES.map((t) => `"${t}"`).join(', ')}, "nationality": string|null}],
  "links": [{"owner": string, "owned": string, "percent": number|null}],
  "mrz": [string, string],
  "notes": string
 }
 Field keys: ${FIELD_KEYS.join(', ')}.
 Dates must be YYYY-MM-DD. "nationality" is the country name in English. "nationalIdNumber" is written WITHOUT dashes or spaces.
-"fullName" is the name as printed (for a passport: the name as printed in the data page). "owners" lists shareholders / beneficial owners with their percentage as printed.
+"fullName" is the name as printed (for a passport: the name as printed in the data page). "jurisdiction" is the country or territory of incorporation. "companyName" is the legal name of the company the document is about.
+"owners" lists shareholders, partners and beneficial owners ("persons with significant control") of the company the document is about. "kind" says whether each is a natural person or a company. "percent" is the percentage as printed.
+When a document gives a band instead of a number (for example Companies House "75% or more", "more than 25% but not more than 50%"), put the band text in "percentText" and leave "percent" null. When a share certificate, register or MoA gives a NUMBER OF SHARES, put it in "shares" and, if the total number of issued shares is printed, in "totalShares"; do not calculate percentages yourself. "roles" may include "Shareholder", "UBO", "Director", "Secretary".
+"officers" lists directors, secretaries, managers, partners and authorised signatories (and a registered agent, if stated) of the company the document is about; do not repeat a shareholder there unless the document lists them as an officer too.
 "links" describes the ownership structure as who-owns-whom with percentages (an owner may be a company). "mrz" holds the two machine-readable lines of a passport exactly as printed, if present.
 "confidence" is your honest certainty that you read the value correctly (below 0.8 for blurred, partial or ambiguous text).`;
 
@@ -90,7 +108,7 @@ export function readMrz(lines: string[]): { passportNumber?: string; dateOfBirth
 }
 
 export function validateExtraction(fileName: string, raw: any): ExtractedDocument {
-  const doc: ExtractedDocument = { fileName, readable: true, documentType: typeof raw?.documentType === 'string' ? raw.documentType.slice(0, 40) : null, fields: [], owners: [], links: [], notes: typeof raw?.notes === 'string' ? raw.notes.slice(0, 500) : '', warnings: [] };
+  const doc: ExtractedDocument = { fileName, readable: true, documentType: typeof raw?.documentType === 'string' ? raw.documentType.slice(0, 40) : null, fields: [], owners: [], officers: [], links: [], notes: typeof raw?.notes === 'string' ? raw.notes.slice(0, 500) : '', warnings: [] };
   const mrz = Array.isArray(raw?.mrz) ? readMrz(raw.mrz.filter((x: unknown) => typeof x === 'string')) : null;
   const today = new Date().toISOString().slice(0, 10);
   for (const key of FIELD_KEYS) {
@@ -127,14 +145,26 @@ export function validateExtraction(fileName: string, raw: any): ExtractedDocumen
   const inc = get('incorporationDate')?.value;
   if (inc && realDate(inc) && inc > today) warn('incorporationDate', 'The incorporation date is in the future');
 
+  const totalShares = typeof raw?.totalShares === 'number' && Number.isFinite(raw.totalShares) && raw.totalShares > 0 ? raw.totalShares : null;
+  const kindOf = (v: unknown): 'person' | 'company' | null => (v === 'person' || v === 'company' ? v : null);
   for (const o of Array.isArray(raw?.owners) ? raw.owners.slice(0, 40) : []) {
     if (typeof o?.name !== 'string' || !o.name.trim()) continue;
     const warnings: string[] = [];
     let percent: number | null = typeof o.percent === 'number' && Number.isFinite(o.percent) ? o.percent : null;
     if (percent !== null && (percent < 0 || percent > 100)) { warnings.push('The percentage is outside 0-100'); percent = null; }
+    const shares = typeof o.shares === 'number' && Number.isFinite(o.shares) && o.shares > 0 ? o.shares : null;
+    // The percentage is worked out by code from the share counts, never by the model.
+    if (percent === null && shares !== null && totalShares !== null && shares <= totalShares) { percent = Math.round((shares / totalShares) * 10000) / 100; warnings.push(`Calculated from ${shares} of ${totalShares} shares`); }
     const natCode = typeof o.nationality === 'string' && o.nationality.trim() ? toCountryCode(o.nationality) : null;
     if (typeof o.nationality === 'string' && o.nationality.trim() && !natCode) warnings.push('Nationality not recognised');
-    doc.owners.push({ name: o.name.trim().slice(0, 200), percent, nationality: natCode ? regions.of(natCode) ?? null : null, warnings });
+    const roles = (Array.isArray(o.roles) ? o.roles : []).filter((r: unknown): r is string => typeof r === 'string' && !!r.trim()).map((r: string) => r.trim().slice(0, 40)).slice(0, 5);
+    doc.owners.push({ name: o.name.trim().slice(0, 200), percent, percentText: typeof o.percentText === 'string' ? o.percentText.trim().slice(0, 60) : '', shares, nationality: natCode ? regions.of(natCode) ?? null : null, kind: kindOf(o.kind), roles, warnings });
+  }
+  for (const o of Array.isArray(raw?.officers) ? raw.officers.slice(0, 40) : []) {
+    if (typeof o?.name !== 'string' || !o.name.trim()) continue;
+    const role = (OFFICER_ROLES as readonly string[]).find((r) => r.toLowerCase() === String(o.role ?? '').trim().toLowerCase()) ?? 'Other';
+    const natCode = typeof o.nationality === 'string' && o.nationality.trim() ? toCountryCode(o.nationality) : null;
+    doc.officers.push({ name: o.name.trim().slice(0, 200), role, kind: kindOf(o.kind), nationality: natCode ? regions.of(natCode) ?? null : null });
   }
   const total = doc.owners.reduce((a, o) => a + (o.percent ?? 0), 0);
   if (total > 100.01) doc.warnings.push(`The owner percentages add up to ${Math.round(total * 100) / 100}%, which is more than 100%`);
@@ -171,8 +201,21 @@ export function mergeDocuments(docs: ExtractedDocument[]) {
     }
   }
   const owners = new Map<string, ExtractedOwner>();
-  for (const d of docs) for (const o of d.owners) { const k = o.name.toLowerCase(); if (!owners.has(k)) owners.set(k, o); }
+  for (const d of docs) for (const o of d.owners) {
+    const k = o.name.toLowerCase();
+    const cur = owners.get(k);
+    if (!cur) { owners.set(k, { ...o, roles: [...o.roles], warnings: [...o.warnings] }); continue; }
+    if (cur.percent === null && o.percent !== null) { cur.percent = o.percent; cur.warnings.push(...o.warnings); }
+    else if (cur.percent !== null && o.percent !== null && Math.abs(cur.percent - o.percent) > 0.01) cur.warnings.push(`${d.fileName} says ${o.percent}%, another document says ${cur.percent}%. Check the documents.`);
+    if (!cur.percentText && o.percentText) cur.percentText = o.percentText;
+    if (cur.shares === null) cur.shares = o.shares;
+    if (!cur.nationality) cur.nationality = o.nationality;
+    if (!cur.kind) cur.kind = o.kind;
+    for (const r of o.roles) if (!cur.roles.includes(r)) cur.roles.push(r);
+  }
+  const officers = new Map<string, ExtractedOfficer>();
+  for (const d of docs) for (const o of d.officers) { const k = `${o.name.toLowerCase()}|${o.role}`; if (!officers.has(k)) officers.set(k, o); }
   const links = new Map<string, OwnershipLink>();
   for (const d of docs) for (const l of d.links) links.set(`${l.owner.toLowerCase()}>${l.owned.toLowerCase()}`, l);
-  return { fields: [...merged.values()], owners: [...owners.values()], links: [...links.values()], warnings: docs.flatMap((d) => d.warnings.map((w) => `${d.fileName}: ${w}`)) };
+  return { fields: [...merged.values()], owners: [...owners.values()], officers: [...officers.values()], links: [...links.values()], warnings: docs.flatMap((d) => d.warnings.map((w) => `${d.fileName}: ${w}`)) };
 }

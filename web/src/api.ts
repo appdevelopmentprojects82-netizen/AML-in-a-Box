@@ -47,7 +47,7 @@ export interface FieldDef {
   id: string; label: string; type: string; required: boolean; help?: string;
   options?: { value: string; label: string }[]; min?: number; max?: number; maxLength?: number;
   showInList?: boolean; deprecated?: boolean; noFuture?: boolean; format?: 'amount'; riskRole?: string;
-  dataRole?: string; showIf?: { fieldId: string; equals: string };
+  dataRole?: string; currencyFieldId?: string; showIf?: { fieldId: string; equals: string };
 }
 export interface SectionDef { id: string; title: string; repeatable: boolean; minItems?: number; maxItems?: number; fields: FieldDef[] }
 export interface DocCategoryDef { id: string; label: string; required: boolean; deprecated?: boolean }
@@ -59,8 +59,20 @@ export const CURRENCIES = ('AED USD EUR GBP SAR QAR KWD BHD OMR INR PKR EGP JOD 
 /** Is a field shown given the other answers of its section? (A field with showIf is hidden until its trigger value is chosen.) */
 export const isShown = (f: FieldDef, item: any) => !f.showIf || String(item?.[f.showIf.fieldId] ?? '') === f.showIf.equals;
 
-export const fmt = (iso?: string | null) =>
-  iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+/** One date format everywhere: dd-mmm-yyyy (for example 05-Jan-2026). Stored values stay ISO. */
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const fmtDate = (v?: string | null) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v ?? '');
+  return m && MON[Number(m[2]) - 1] ? `${m[3]}-${MON[Number(m[2]) - 1]}-${m[1]}` : (v ?? '');
+};
+/** Date and time, shown in the viewer's local time: 05-Jan-2026 14:30. */
+export const fmt = (iso?: string | null) => {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(d.getDate())}-${MON[d.getMonth()]}-${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
 
 const ACRONYMS = new Set(['uae', 'difc', 'adgm', 'cdd', 'ubo', 'edd']);
 export const label = (code: string) =>
@@ -87,4 +99,17 @@ export async function download(method: string, path: string, body: unknown, fall
   const a = document.createElement('a');
   a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+/** Phone numbers are kept as +<country code><number>, no spaces (for example +971551234567 or +447911123456). Mirrors the server rule. */
+export const PHONE_HELP = 'Format: +971551234567 (UAE) or +447911123456 (UK)';
+export function normalizePhone(raw: string): string | null {
+  let s = raw.trim().replace(/[\s\-.()]/g, '');
+  if (s === '') return '';
+  if (s.startsWith('00')) s = '+' + s.slice(2);
+  else if (/^0[2-9]\d{7,8}$/.test(s)) s = '+971' + s.slice(1);
+  else if (/^971\d{9}$/.test(s)) s = '+' + s;
+  if (!/^\+[1-9]\d{7,14}$/.test(s)) return null;
+  if (s.startsWith('+971') && s.length !== 13) return null;
+  return s;
 }

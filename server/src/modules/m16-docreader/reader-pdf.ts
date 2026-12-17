@@ -1,12 +1,14 @@
 import { Pdf, NAVY } from '../../platform/pdf-kit.ts';
 import { NODE_H, NODE_W, layoutOrganogram } from './organogram.ts';
 import type { Link } from './organogram.ts';
+import { BOX_H, BOX_W } from './structure.ts';
+import type { Structure, StructureOfficer } from './structure.ts';
 
 export interface ReaderPdfInput {
   firmName: string; generatedBy: string; generatedAt: string;
   fields: { label: string; value: string; confidence: number | null; edited: boolean; warnings: string[] }[];
   owners: { name: string; percent: number | null; nationality: string }[];
-  links: Link[]; sources: string[];
+  officers?: StructureOfficer[]; links: Link[]; structure?: Structure | null; sources: string[];
 }
 
 export function buildReaderPdf(input: ReaderPdfInput): Promise<Buffer> {
@@ -26,7 +28,13 @@ export function buildReaderPdf(input: ReaderPdfInput): Promise<Buffer> {
     pdf.table(['Name', 'Ownership', 'Nationality'], input.owners.map((o) => [o.name, o.percent === null ? '-' : `${o.percent}%`, o.nationality || '-']), [0.5, 0.2, 0.3]);
   }
 
-  if (input.links.length) {
+  if (input.officers?.length) {
+    pdf.heading('Directors and other officers');
+    pdf.table(['Name', 'Role', 'Nationality'], input.officers.map((o) => [o.name, o.role, o.nationality || '-']), [0.5, 0.25, 0.25]);
+  }
+
+  if (input.structure) drawStructure(pdf, input.structure);
+  else if (input.links.length) {
     pdf.heading('Ownership structure');
     const lay = layoutOrganogram(input.links);
     const d = pdf.doc;
@@ -57,4 +65,44 @@ export function buildReaderPdf(input: ReaderPdfInput): Promise<Buffer> {
     d.x = 50;
   }
   return pdf.finish();
+}
+
+/** The company structure chart: ownership above the company, officers below; dashed amber boxes mark what is not available. */
+function drawStructure(pdf: Pdf, st: Structure) {
+  pdf.heading('Company structure');
+  const d = pdf.doc;
+  const scale = Math.min(1, pdf.width / Math.max(st.width, 1));
+  const w = BOX_W * scale; const h = BOX_H * scale;
+  const total = st.height * scale + 10;
+  if (d.y + total > d.page.height - 70) d.addPage();
+  const ox = 50 + (pdf.width - st.width * scale) / 2;
+  const oy = d.y + 4;
+  const by = new Map(st.nodes.map((n) => [n.id, n]));
+  for (const e of st.edges) {
+    const a = by.get(e.from); const b = by.get(e.to);
+    if (!a || !b) continue;
+    const x1 = ox + (a.x + BOX_W / 2) * scale; const y1 = oy + a.y * scale + h;
+    const x2 = ox + (b.x + BOX_W / 2) * scale; const y2 = oy + b.y * scale;
+    d.lineWidth(0.9).strokeColor(e.style === 'missing' ? '#b45309' : '#7c8aa5');
+    if (e.style !== 'ownership') d.dash(3, { space: 2 });
+    d.moveTo(x1, y1).lineTo(x1, (y1 + y2) / 2).lineTo(x2, (y1 + y2) / 2).lineTo(x2, y2).stroke();
+    d.undash();
+    if (e.label) d.font('Helvetica').fontSize(7).fillColor('#334').text(pdf.t(e.label), x2 + 3, (y1 + y2) / 2 - 8, { lineBreak: false });
+  }
+  for (const n of st.nodes) {
+    const x = ox + n.x * scale; const y = oy + n.y * scale;
+    if (n.kind === 'placeholder') d.dash(3, { space: 2 }).roundedRect(x, y, w, h, 4).fillAndStroke('#fffbeb', '#b45309').undash();
+    else d.roundedRect(x, y, w, h, 4).fillAndStroke(n.subject ? NAVY : n.kind === 'person' ? '#ffffff' : '#eef2f8', NAVY);
+    const fg = n.subject ? '#ffffff' : n.kind === 'placeholder' ? '#92400e' : NAVY;
+    d.fillColor(fg).font('Helvetica-Bold').fontSize(7.5).text(pdf.t(n.label), x + 4, y + 4, { width: w - 8, height: h * 0.4, align: 'center', ellipsis: true });
+    d.font('Helvetica').fontSize(6.5).fillColor(n.subject ? '#dbe6f7' : n.kind === 'placeholder' ? '#92400e' : '#334')
+      .text(pdf.t(n.lines.join('\n')), x + 4, y + h * 0.45, { width: w - 8, height: h * 0.52, align: 'center', ellipsis: true });
+  }
+  d.fillColor('#000').strokeColor('#000');
+  d.y = oy + total;
+  d.x = 50;
+  if (st.missing.length) {
+    pdf.heading('Information not available');
+    st.missing.forEach((m) => pdf.para(`- ${m}`, 9));
+  }
 }

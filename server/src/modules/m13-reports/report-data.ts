@@ -1,11 +1,14 @@
+import { one } from '../../platform/db.ts';
 import type { Db } from '../../platform/db.ts';
 import { isEntitled } from '../../platform/modules.ts';
 import { latestScreeningStatusV1 } from '../m02-sanctions/screening.ts';
 import { latestRiskRatingsV1 } from '../m03-risk/assessments.ts';
 import { bad } from '../../platform/http.ts';
 import type { AuthUser } from '../../platform/http.ts';
-import { listCddReportRowsV1, visibleCddCustomersV1 } from '../m01-cdd/contracts.ts';
+import { getCddRiskInputsV1, listCddIdentitiesV1, listCddReportRowsV1, visibleCddCustomersV1 } from '../m01-cdd/contracts.ts';
+import { countryName } from '../m03-risk/rules.ts';
 import type { CddReportRowV1 } from '../m01-cdd/contracts.ts';
+import { dmy, dmyTime } from '../../platform/dates.ts';
 
 /**
  * The screening column shows the latest M02 result for the customer (reviewer-decided true / false match, or
@@ -39,8 +42,8 @@ export function riskTexts(db: Db, orgId: string): { enabled: boolean; shortFor: 
     longFor: (id) => {
       const r = latest.get(id);
       if (!r) return 'Not assessed';
-      if (r.status === 'INCOMPLETE') return `Incomplete: required CDD answers are missing (assessed ${r.runAt.slice(0, 10)})`;
-      return `${RISK_LABEL[r.overall as string]} (Section 1 ${RISK_LABEL[r.section1 ?? 'LOW']}, Section 2 ${RISK_LABEL[r.section2 ?? 'LOW']}; assessed ${r.runAt.slice(0, 10)})`;
+      if (r.status === 'INCOMPLETE') return `Incomplete: required CDD answers are missing (assessed ${dmy(r.runAt)})`;
+      return `${RISK_LABEL[r.overall as string]} (Section 1 ${RISK_LABEL[r.section1 ?? 'LOW']}, Section 2 ${RISK_LABEL[r.section2 ?? 'LOW']}; assessed ${dmy(r.runAt)})`;
     },
   };
 }
@@ -56,7 +59,7 @@ export function screeningTexts(db: Db, orgId: string): { enabled: boolean; textF
     textFor: (id) => {
       const s = latest.get(id);
       if (!s) return 'Not screened';
-      return `${LABELS[s.status]} (screened ${s.runAt.slice(0, 10)}${s.listsMissing.length ? `; lists not available: ${s.listsMissing.join(', ')}` : '; UN, UAE, OFAC, EU and UK lists'})`;
+      return `${LABELS[s.status]} (screened ${dmy(s.runAt)}${s.listsMissing.length ? `; lists not available: ${s.listsMissing.join(', ')}` : '; UN, UAE, OFAC, EU and UK lists'})`;
     },
   };
 }
@@ -71,7 +74,18 @@ export interface ReportFilter {
   basis: 'created' | 'approved';
   status: string | null;
   type: string | null;
+  /** Country code of the nationality (individuals) or of incorporation (companies). */
+  nationality: string | null;
+  /** UAE_RESIDENT = lives in the UAE; NON_RESIDENT = lives anywhere else. */
+  residenceStatus: 'UAE_RESIDENT' | 'NON_RESIDENT' | null;
+  residence: string | null;
+  occupation: string | null;
+  incomeType: 'salaried' | 'self_employed' | null;
+  risk: string | null;
+  screening: string | null;
 }
+const RISKS = ['LOW', 'MEDIUM', 'HIGH', 'RESTRICTED', 'PROHIBITED', 'NOT_ASSESSED'];
+const SCREENINGS = ['NO_MATCH', 'PENDING_REVIEW', 'TRUE_MATCH', 'FALSE_MATCH', 'NOT_SCREENED'];
 
 export function parseFilter(q: Record<string, unknown>): ReportFilter {
   const date = (v: unknown, name: string) => {
@@ -89,7 +103,16 @@ export function parseFilter(q: Record<string, unknown>): ReportFilter {
     if (typeof v !== 'string' || !allowed.includes(v)) throw bad(`${name} must be one of: ${allowed.join(', ')}`);
     return v;
   };
-  return { from, to, basis, status: pick(q.status, STATUSES, 'status'), type: pick(q.type, TYPES, 'type') };
+  const code = (v: unknown, name: string) => {
+    if (v === undefined || v === '') return null;
+    if (typeof v !== 'string' || !/^[A-Za-z]{2}$/.test(v)) throw bad(`${name} must be a country code`);
+    return v.toUpperCase();
+  };
+  const occ = typeof q.occupation === 'string' && q.occupation.trim() ? q.occupation.trim().slice(0, 100) : null;
+  return { from, to, basis, status: pick(q.status, STATUSES, 'status'), type: pick(q.type, TYPES, 'type'),
+    nationality: code(q.nationality, 'nationality'), residenceStatus: pick(q.residenceStatus, ['UAE_RESIDENT', 'NON_RESIDENT'], 'residenceStatus') as ReportFilter['residenceStatus'],
+    residence: code(q.residence, 'residence'), occupation: occ, incomeType: pick(q.incomeType, ['salaried', 'self_employed'], 'incomeType') as ReportFilter['incomeType'],
+    risk: pick(q.risk, RISKS, 'risk'), screening: pick(q.screening, SCREENINGS, 'screening') };
 }
 
 export interface ReportLine {
@@ -123,12 +146,54 @@ export function visibleRows(db: Db, orgId: string, user: AuthUser): CddReportRow
   return vis === 'ALL' ? rows : rows.filter((r) => vis.has(r.customerId));
 }
 
+/** Attributes used by the extra filters, read from the customer's CDD answers by role. */
+function attributesOf(db: Db, orgId: string) {
+  const out = new Map<string, { nationality: string | null; residence: string | null; occupation: string; incomeType: string | null }>();
+  for (const id of listCddIdentitiesV1(db, orgId)) {
+    // Same revision the identity was read from: the approved one, else the current (draft or pending) one.
+    const c = one(db, 'SELECT approved_revision_id, current_revision_id FROM cdd_customers WHERE id = ?', id.customerId);
+    const income = getCddRiskInputsV1(db, orgId, id.customerId, (c?.approved_revision_id ?? c?.current_revision_id) ?? undefined)?.roles.INCOME_TYPE;
+    out.set(id.customerId, { nationality: id.countries.nationality, residence: id.countries.residence, occupation: id.data.OCCUPATION ?? '', incomeType: income?.answered ? String(income.value) : null });
+  }
+  return out;
+}
+
+/** Values the report filters can offer: the nationalities, residence countries and occupations that actually occur in the customers the user may see. */
+export function filterOptions(db: Db, orgId: string, user: AuthUser) {
+  const attrs = attributesOf(db, orgId);
+  const nat = new Set<string>(); const res = new Set<string>(); const occ = new Map<string, string>();
+  for (const r of visibleRows(db, orgId, user)) {
+    const a = attrs.get(r.customerId);
+    if (!a) continue;
+    if (a.nationality) nat.add(a.nationality);
+    if (a.residence) res.add(a.residence);
+    if (a.occupation.trim()) occ.set(a.occupation.trim().toLowerCase(), a.occupation.trim());
+  }
+  const byName = (codes: Set<string>) => [...codes].map((code) => ({ code, name: countryName(code) })).sort((x, y) => x.name.localeCompare(y.name));
+  return { nationalities: byName(nat), residences: byName(res), occupations: [...occ.values()].sort((x, y) => x.localeCompare(y)) };
+}
+
 export function customerReport(db: Db, orgId: string, user: AuthUser, f: ReportFilter): ReportLine[] {
   const scr = screeningTexts(db, orgId);
   const rsk = riskTexts(db, orgId);
+  const attrs = attributesOf(db, orgId);
+  const latestRisk = latestRiskRatingsV1(db, orgId);
+  const latestScr = latestScreeningStatusV1(db, orgId);
   return visibleRows(db, orgId, user)
     .filter((r) => !f.status || r.status === f.status)
     .filter((r) => !f.type || r.customerType === f.type)
+    .filter((r) => {
+      const a = attrs.get(r.customerId);
+      if (f.nationality && a?.nationality !== f.nationality) return false;
+      if (f.residence && a?.residence !== f.residence) return false;
+      if (f.residenceStatus === 'UAE_RESIDENT' && a?.residence !== 'AE') return false;
+      if (f.residenceStatus === 'NON_RESIDENT' && (!a?.residence || a.residence === 'AE')) return false;
+      if (f.occupation && !(a?.occupation ?? '').toLowerCase().includes(f.occupation.toLowerCase())) return false;
+      if (f.incomeType && a?.incomeType !== f.incomeType) return false;
+      if (f.risk) { const o = latestRisk.get(r.customerId)?.overall ?? 'NOT_ASSESSED'; if (o !== f.risk) return false; }
+      if (f.screening) { const o = latestScr.get(r.customerId)?.status ?? 'NOT_SCREENED'; if (o !== f.screening) return false; }
+      return true;
+    })
     .filter((r) => {
       if (!f.from && !f.to) return true;
       const d = (f.basis === 'approved' ? r.approvedAt : r.createdAt)?.slice(0, 10);

@@ -4,6 +4,7 @@ import type { Db } from '../../platform/db.ts';
 import { one } from '../../platform/db.ts';
 import { countryName } from '../m03-risk/rules.ts';
 import { PAYMENT_MODES } from '../m03-risk/engine.ts';
+import { dmy } from '../../platform/dates.ts';
 
 /**
  * SAR / STR draft in the shape of the UAE FIU's goAML report (reporting entity, grounds for suspicion, subject, related parties,
@@ -103,23 +104,23 @@ export async function buildSarDocx(d: SarData, firmName: string): Promise<Buffer
     para(`${firmName}  |  goAML-style working draft  |  Reference ${d.report.reference}`, { color: '566277' }),
     para('Working draft prepared in AML-in-a-Box (prototype, synthetic data). It is not the goAML XML file and has not been sent to the FIU. Fields left blank need the Compliance Officer\'s own judgement or information.', { italics: true, color: 'A04000' }),
     h('1. Report'),
-    kv([['Report type', d.report.type === 'STR' ? 'STR - Suspicious Transaction Report' : 'SAR - Suspicious Activity Report'], ['Reference', d.report.reference], ['Report date', d.report.reportDate], ['Priority / urgency', d.report.priority], ['Previous report reference (if any)', d.report.previousReference]]),
+    kv([['Report type', d.report.type === 'STR' ? 'STR - Suspicious Transaction Report' : 'SAR - Suspicious Activity Report'], ['Reference', d.report.reference], ['Report date', dmy(d.report.reportDate)], ['Priority / urgency', d.report.priority], ['Previous report reference (if any)', d.report.previousReference]]),
     h('2. Reporting entity'),
     kv([['Name', d.reportingEntity.name], ['Licence / registration number', d.reportingEntity.licence], ['Compliance officer (MLRO)', d.reportingEntity.officer], ['Officer e-mail', d.reportingEntity.officerEmail], ['Officer phone', d.reportingEntity.phone]]),
     h('3. Subject of the report'),
     kv(s.kind === 'PERSON' ? [
-      ['Customer number', s.customerNumber], ['Full name', s.name], ['Date of birth', s.dateOfBirth], ['Place of birth', s.placeOfBirth], ['Nationality', s.nationality], ['Second nationality', s.secondNationality],
-      ['Country of residence', s.residence], ['Address', s.address], ['Passport number', s.passportNumber], ['Passport issue date', s.passportIssueDate], ['Passport expiry date', s.passportExpiryDate],
-      ['National ID number', s.nationalId], ['National ID issue date', s.nationalIdIssueDate], ['National ID expiry date', s.nationalIdExpiryDate], ['Phone', s.phone], ['E-mail', s.email], ['Occupation', s.occupation],
+      ['Customer number', s.customerNumber], ['Full name', s.name], ['Date of birth', dmy(s.dateOfBirth)], ['Place of birth', s.placeOfBirth], ['Nationality', s.nationality], ['Second nationality', s.secondNationality],
+      ['Country of residence', s.residence], ['Address', s.address], ['Passport number', s.passportNumber], ['Passport issue date', dmy(s.passportIssueDate)], ['Passport expiry date', dmy(s.passportExpiryDate)],
+      ['National ID number', s.nationalId], ['National ID issue date', dmy(s.nationalIdIssueDate)], ['National ID expiry date', dmy(s.nationalIdExpiryDate)], ['Phone', s.phone], ['E-mail', s.email], ['Occupation', s.occupation],
     ] : [
-      ['Customer number', s.customerNumber], ['Company name', s.name], ['Trade licence / registration number', s.licenceNumber], ['Date of incorporation', s.incorporationDate], ['Country of incorporation', s.nationality],
+      ['Customer number', s.customerNumber], ['Company name', s.name], ['Trade licence / registration number', s.licenceNumber], ['Date of incorporation', dmy(s.incorporationDate)], ['Country of incorporation', s.nationality],
       ['Country of operation', s.residence], ['Registered address', s.address], ['Nature of business', s.businessActivity], ['Phone', s.phone], ['E-mail', s.email],
     ]),
     h('4. Owners, beneficial owners and other related parties'),
     grid(['Name', 'Role', 'Ownership %', 'Nationality', 'Residence'], d.parties.length ? d.parties.map((p) => [p.name, p.role, p.percent, p.nationality, p.residence]) : [['', '', '', '', '']]),
     h('5. Transactions or activity'),
     grid(['Date', 'Type', 'Amount', 'Currency', 'Mode', 'Counterparty', 'Counterparty bank', 'Country', 'Description'],
-      d.transactions.map((x) => [x.date, x.type, x.amount, x.currency, x.mode, x.counterparty, x.counterpartyBank, x.country, x.description])),
+      d.transactions.map((x) => [dmy(x.date), x.type, x.amount, x.currency, x.mode, x.counterparty, x.counterpartyBank, x.country, x.description])),
     h('6. Reason for suspicion'),
     long(d.reason),
     h('7. Indicators observed'),
@@ -129,7 +130,7 @@ export async function buildSarDocx(d: SarData, firmName: string): Promise<Buffer
     h('9. Documents on file for this customer'),
     ...(d.attachments.length ? d.attachments.map((a) => para(`- ${a.fileName} (${a.category})`)) : [para('None listed.')]),
     h('10. Sign-off'),
-    kv([['Prepared by', d.signOff.preparedBy], ['Prepared on', d.signOff.preparedOn], ['Approved by', d.signOff.approvedBy], ['Approved on', d.signOff.approvedOn]]),
+    kv([['Prepared by', d.signOff.preparedBy], ['Prepared on', dmy(d.signOff.preparedOn)], ['Approved by', d.signOff.approvedBy], ['Approved on', dmy(d.signOff.approvedOn)]]),
   ];
   const doc = new Document({ creator: 'AML-in-a-Box prototype', title: `${d.report.type} ${d.report.reference}`, sections: [{ properties: { page: { margin: { top: 900, bottom: 900, left: 900, right: 900 } } }, children }] });
   return Packer.toBuffer(doc);

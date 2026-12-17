@@ -2,7 +2,7 @@ import { all, one, run, tx } from './db.ts';
 import type { Db } from './db.ts';
 import { audit } from './audit.ts';
 import { FIRM_ROLES, generatePassword, hashPassword, insertUser, validEmail } from './auth.ts';
-import { bad, forbidden, notFound, oneOf, str } from './http.ts';
+import { bad, conflict, forbidden, notFound, oneOf, str } from './http.ts';
 import type { AuthUser } from './http.ts';
 
 /** Shared user administration used by both the Master Configurer and the delegated Firm Admin. */
@@ -13,6 +13,11 @@ export function listOrgUsers(db: Db, orgId: string) {
     mustChangePassword: !!u.must_change_password, createdAt: u.created_at,
     roles: all(db, 'SELECT role FROM user_roles WHERE user_id = ? ORDER BY role', u.id).map((r) => r.role),
   }));
+}
+
+/** How many users the firm may have, and how many it has (active users only). maxUsers null = no limit. */
+export function userAllowance(db: Db, orgId: string): { maxUsers: number | null; used: number } {
+  return { maxUsers: (one(db, 'SELECT max_users FROM organizations WHERE id = ?', orgId)?.max_users ?? null) as number | null, used: one(db, "SELECT COUNT(*) AS n FROM users WHERE org_id = ? AND status = 'ACTIVE'", orgId).n as number };
 }
 
 function firmRoles(v: unknown): string[] {
@@ -27,6 +32,11 @@ export function createOrgUser(db: Db, actor: AuthUser, orgId: string, body: any)
   const roles = firmRoles(body?.roles);
   const temporaryPassword = generatePassword();
   const id = tx(db, () => {
+    const cap = one(db, 'SELECT max_users FROM organizations WHERE id = ?', orgId)?.max_users as number | null | undefined;
+    if (cap != null) {
+      const used = one(db, "SELECT COUNT(*) AS n FROM users WHERE org_id = ? AND status = 'ACTIVE'", orgId).n as number;
+      if (used >= cap) throw conflict('USER_LIMIT_REACHED', `This organization is allowed ${cap} user${cap === 1 ? '' : 's'} and all are in use. Ask the vendor (Master Admin) to raise the limit.`);
+    }
     const userId = insertUser(db, { orgId, email, displayName, roles, password: temporaryPassword, mustChangePassword: true });
     audit(db, { orgId, actor, category: 'CONFIG', action: 'USER_CREATED', objectType: 'USER', objectId: userId, details: { roles } });
     return userId;

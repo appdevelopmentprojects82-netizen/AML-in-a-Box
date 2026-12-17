@@ -5,7 +5,7 @@ import { bad } from '../../platform/http.ts';
 import { APPROVER_ROLES } from '../../platform/master.routes.ts';
 import type { AuthUser } from '../../platform/http.ts';
 import { COUNTRY_CODES } from '../m01-cdd/template.ts';
-import { countryRatingsMap } from './country-risk.ts';
+import { countryRatingsMap, countryScoresMap } from './country-risk.ts';
 import type { CurrencyRule, SanctionedBank } from './engine.ts';
 
 /** Owner instruction, 16 Dec 2026: Iran, Syria, North Korea, Cuba, Sudan, Russia and Belarus (and the sanctioned areas of Ukraine, asked in the form). */
@@ -31,7 +31,7 @@ export const countryName = (code: string): string => { try { return regions.of(c
 
 export interface RulesInForce {
   version: number; sanctioned: string[]; highRisk: string[]; sanctionedSource: string; highRiskSource: string; updatedAt: string;
-  countryRatings: Record<string, 'LOW' | 'MEDIUM' | 'HIGH'>; currencyRules: CurrencyRule[]; sanctionedBanks: SanctionedBank[];
+  countryRatings: Record<string, 'LOW' | 'MEDIUM' | 'HIGH'>; countryScores: Record<string, number>; currencyRules: CurrencyRule[]; sanctionedBanks: SanctionedBank[];
 }
 
 function seed(db: Db, orgId: string) {
@@ -49,7 +49,7 @@ export function rulesFor(db: Db, orgId: string): RulesInForce {
     version: meta.version, sanctioned: rows.filter((r) => r.category === 'SANCTIONED').map((r) => r.country_code),
     highRisk: rows.filter((r) => r.category === 'HIGH_RISK').map((r) => r.country_code),
     sanctionedSource: meta.sanctioned_source, highRiskSource: meta.high_risk_source, updatedAt: meta.updated_at,
-    countryRatings: countryRatingsMap(db),
+    countryRatings: countryRatingsMap(db), countryScores: countryScoresMap(db),
     currencyRules: all(db, 'SELECT * FROM m03_currency_rules ORDER BY country_code, currency').map((c) => ({ country: c.country_code, currency: c.currency, rating: c.rating, note: c.note })),
     sanctionedBanks: all(db, 'SELECT * FROM m03_sanctioned_banks WHERE active = 1 ORDER BY country_code, name').map((b) => ({ name: b.name, country: b.country_code })),
   };

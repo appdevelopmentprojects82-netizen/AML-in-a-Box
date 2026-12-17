@@ -129,3 +129,20 @@ dl.ro { display: grid; grid-template-columns: minmax(140px, 240px) 1fr; gap: 6px
 .stack > * + * { margin-top: 10px; }
 .chip { display: inline-block; padding: 1px 8px; border-radius: 9px; background: #eef1f6; font-size: 11.5px; margin-right: 4px; color: #3d4a5c; }
 .chip.hit { background: var(--gold-soft); color: #6a5120; }
+
+/* amount with its currency drop-down beside it */
+.amtrow { display: grid; grid-template-columns: 110px 1fr; gap: 8px; align-items: center; }
+
+/* adverse-media results table */
+table.adverse { margin: 8px 0 12px; }
+table.adverse td { vertical-align: top; }
+
+/* Collapsible result sections */
+details.collapse { border: 1px solid #14233b; border-radius: 10px; margin: 14px 0; background: #fff; overflow: hidden; }
+details.collapse > summary { cursor: pointer; padding: 14px 16px; font-weight: 700; font-size: 15px; list-style: none; display: flex; align-items: center; gap: 12px; background: #14233b; color: #fff; user-select: none; }
+details.collapse > summary:hover { background: #1b3052; }
+details.collapse > summary::-webkit-details-marker { display: none; }
+details.collapse > summary::before { content: ''; flex: none; width: 11px; height: 11px; border-right: 3px solid #fff; border-bottom: 3px solid #fff; transform: rotate(-45deg); margin: 0 6px 0 3px; transition: transform .15s; }
+details.collapse[open] > summary::before { transform: rotate(45deg); margin-top: -4px; }
+details.collapse > summary .badge { margin-left: auto; }
+details.collapse .collapse-body { padding: 14px 16px 16px; }

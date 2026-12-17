@@ -13,14 +13,15 @@ export function OrgList() {
   const nav = useNavigate();
   const [orgs, setOrgs] = useState<any[]>([]);
   const [error, setError] = useState<unknown>(null);
-  const [form, setForm] = useState({ name: '', sector: meta.sectors[0], jurisdiction: meta.jurisdictions[0], enableCdd: true });
+  const [form, setForm] = useState({ name: '', sector: meta.sectors[0], jurisdiction: meta.jurisdictions[0], enableCdd: true, maxUsers: '', adminName: '', adminEmail: '' });
+  const [created, setCreated] = useState<{ id: string; name: string; admin: { email: string; temporaryPassword: string } | null } | null>(null);
   useEffect(() => { api('GET', '/master/organizations').then(setOrgs).catch(setError); }, []);
   const create = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
     try {
-      const o = await api('POST', '/master/organizations', form);
-      nav(`/master/organizations/${o.id}`);
+      const o = await api('POST', '/master/organizations', { ...form, maxUsers: form.maxUsers ? Number(form.maxUsers) : null });
+      if (o.admin) setCreated({ id: o.id, name: o.name, admin: o.admin }); else nav(`/master/organizations/${o.id}`);
     } catch (err) { setError(err); }
   };
   return (
@@ -42,6 +43,13 @@ export function OrgList() {
           </tbody>
         </table>
       </div>
+      {created && (
+        <div className="notice ok">
+          <b>{created.name} was created.</b> Give the administrator these sign-in details now; the temporary password is shown only once and must be changed at first sign-in.
+          <div style={{ marginTop: 6 }}>E-mail: <b>{created.admin?.email}</b> · Temporary password: <b><code>{created.admin?.temporaryPassword}</code></b></div>
+          <button className="sm" style={{ marginTop: 8 }} onClick={() => nav(`/master/organizations/${created.id}`)}>Open the organization</button>
+        </div>
+      )}
       <form className="card" onSubmit={create}>
         <h2>New organization</h2>
         <div className="grid3">
@@ -51,6 +59,14 @@ export function OrgList() {
             <select value={form.sector} onChange={(e) => setForm({ ...form, sector: e.target.value })}>{meta.sectors.map((s) => <option key={s} value={s}>{label(s)}</option>)}</select></label>
           <label className="f">Jurisdiction <span className="help">Recorded label; no jurisdiction rules are attached.</span>
             <select value={form.jurisdiction} onChange={(e) => setForm({ ...form, jurisdiction: e.target.value })}>{meta.jurisdictions.map((s) => <option key={s} value={s}>{label(s)}</option>)}</select></label>
+        </div>
+        <div className="grid3" style={{ marginTop: 12 }}>
+          <label className="f">Number of users allowed <span className="help">How many users the organization's admin may create. Leave empty for no limit.</span>
+            <input type="number" min={1} max={10000} value={form.maxUsers} onChange={(e) => setForm({ ...form, maxUsers: e.target.value })} /></label>
+          <label className="f">Admin name <span className="help">Optional: create the organization's admin now.</span>
+            <input type="text" value={form.adminName} onChange={(e) => setForm({ ...form, adminName: e.target.value })} /></label>
+          <label className="f">Admin e-mail <span className="help">Becomes the admin's sign-in.</span>
+            <input type="email" value={form.adminEmail} onChange={(e) => setForm({ ...form, adminEmail: e.target.value })} /></label>
         </div>
         <div style={{ margin: '12px 0' }}>
           <label className="check"><input type="checkbox" checked={form.enableCdd} onChange={(e) => setForm({ ...form, enableCdd: e.target.checked })} />Enable module M01 (CDD) for this organization</label>
@@ -103,8 +119,10 @@ export function OrgDetail() {
           <label className="f">Status<select value={edit.status} onChange={(e) => setEdit({ ...edit, status: e.target.value })}><option value="ACTIVE">Active</option><option value="DISABLED">Disabled (users cannot sign in)</option></select></label>
           <label className="f">Sector<select value={edit.sector} onChange={(e) => setEdit({ ...edit, sector: e.target.value })}>{meta.sectors.map((s) => <option key={s} value={s}>{label(s)}</option>)}</select></label>
           <label className="f">Jurisdiction<select value={edit.jurisdiction} onChange={(e) => setEdit({ ...edit, jurisdiction: e.target.value })}>{meta.jurisdictions.map((s) => <option key={s} value={s}>{label(s)}</option>)}</select></label>
+          <label className="f">Number of users allowed <span className="help">{d.userAllowance.used} active user{d.userAllowance.used === 1 ? '' : 's'} now. Empty = no limit.</span>
+            <input type="number" min={1} max={10000} value={edit.maxUsers ?? ''} onChange={(e) => setEdit({ ...edit, maxUsers: e.target.value === '' ? null : Number(e.target.value) })} /></label>
         </div>
-        <button style={{ marginTop: 12 }} onClick={() => act('Organization saved.', () => api('PATCH', base, { name: edit.name, status: edit.status, sector: edit.sector, jurisdiction: edit.jurisdiction }))}>Save organization</button>
+        <button style={{ marginTop: 12 }} onClick={() => act('Organization saved.', () => api('PATCH', base, { name: edit.name, status: edit.status, sector: edit.sector, jurisdiction: edit.jurisdiction, maxUsers: edit.maxUsers ?? null }))}>Save organization</button>
       </div>
 
       <div className="card">

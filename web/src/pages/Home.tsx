@@ -11,9 +11,9 @@ interface Tile { id: string; code: string; title: string; text: string; to: stri
 export function Home() {
   const { me, modules } = useSession();
   const [tasks, setTasks] = useState(0);
-  const decider = me.roles.some((r) => ['CDD_CHECKER', 'BUSINESS_HEAD', 'COMPLIANCE_OFFICER'].includes(r));
+  const decider = me.roles.some((r) => ['CDD_MAKER', 'CDD_CHECKER', 'BUSINESS_HEAD', 'COMPLIANCE_OFFICER'].includes(r));
   const m01 = modules.find((m) => m.id === 'M01')?.enabled;
-  useEffect(() => { if (m01 && decider) api('GET', '/firm/cdd/tasks').then((t) => setTasks(t.length)).catch(() => {}); }, [m01, decider]);
+  useEffect(() => { if (m01 && decider) api('GET', '/firm/cdd/queue').then((t) => setTasks(t.maker.length + t.approvals.length)).catch(() => {}); }, [m01, decider]);
 
   if (me.isMaster) {
     const master: Tile[] = [
@@ -42,6 +42,7 @@ export function Home() {
   const tiles: Tile[] = [
     live('M01', 'Onboarding', 'Customer due diligence, documents, screening and risk assessment, then maker-checker approval.', '/cdd', ALL_FIRM, { count: tasks }),
     live('M02', 'Screening', 'Screen a name against UN, UAE, OFAC, EU and UK lists and public adverse media. Export a PDF report.', '/screening', ALL_FIRM),
+    live('M04', 'Internal Watchlist', 'The firm\'s own restricted and prohibited names, with the reason. Every screening searches it.', '/watchlist', ALL_FIRM),
     live('M03', 'Risk Assessment', 'Low, medium, high or restricted, with the reason behind every rating.', '/risk', ALL_FIRM),
     live('M15', '360 Database', 'Find any customer by name, passport, national ID, phone or e-mail.', '/db360', ALL_FIRM),
     live('M07', 'goAML SAR / STR', 'Fillable report filled from the customer record, exported to Word with the customer folder.', '/sar', ['COMPLIANCE_OFFICER', 'READ_ONLY_AUDITOR']),

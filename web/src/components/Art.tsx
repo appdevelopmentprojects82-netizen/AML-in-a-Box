@@ -66,6 +66,15 @@ const ARTS: Record<string, () => ReactNode> = {
       {[[48, 120], [216, 160], [100, 74], [168, 208], [190, 84], [78, 196]].map(([x, y], i) => <g key={i}><circle cx={x} cy={y} r="6" fill="#e3c37e" /><path d={`M${x} ${y}L132 140`} {...sf} /></g>)}
     </Frame>
   ),
+  // Internal watchlist: eye over a name card
+  M04: () => (
+    <Frame id="M04" from="#3a0d0d" to="#a33a2a" glow="#ff9a7a">
+      <rect x="64" y="86" width="136" height="104" rx="10" fill="rgba(255,255,255,.08)" {...ln} />
+      <path d="M82 118h64M82 136h96M82 154h72" {...soft} strokeWidth={2} />
+      <path d="M52 222c24-34 52-50 80-50s56 16 80 50c-24 34-52 50-80 50s-56-16-80-50z" fill="rgba(0,0,0,.25)" {...gl} />
+      <circle cx="132" cy="222" r="17" fill="#e3c37e" /><circle cx="132" cy="222" r="7" fill="#3a0d0d" />
+    </Frame>
+  ),
   // goAML SAR/STR: document with seal
   M07: () => (
     <Frame id="M07" from="#34101c" to="#8a2a43" glow="#ff8da8">
@@ -135,7 +144,7 @@ const ARTS: Record<string, () => ReactNode> = {
 };
 
 export const ARTS_BY_MODULE: Record<string, string> = {
-  M01: 'M01', M02: 'M02', M03: 'M03', M15: 'M15', M07: 'M07', M16: 'M16', M09: 'M09', M10: 'M10', M13: 'M13',
+  M01: 'M01', M02: 'M02', M03: 'M03', M04: 'M04', M15: 'M15', M07: 'M07', M16: 'M16', M09: 'M09', M10: 'M10', M13: 'M13',
   'master-orgs': 'ORG', 'master-lists': 'GLB', 'master-country': 'GLB', 'master-audit': 'CFG',
 };
 export function ModuleArt({ id }: { id: string }) {

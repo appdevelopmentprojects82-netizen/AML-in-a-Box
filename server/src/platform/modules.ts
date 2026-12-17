@@ -8,7 +8,7 @@ export const MODULE_CATALOG: { id: string; name: string; description: string; st
   { id: 'M01', name: 'Onboarding', description: 'Customer onboarding: CDD forms, document upload with reading, screening and risk assessment buttons, and maker-checker approval.', status: 'IMPLEMENTED', version: '0.1.0' },
   { id: 'M02', name: 'Screening', description: 'Name screening against the UN, UAE, OFAC, EU and UK lists (refreshed hourly) plus public-domain adverse media, with reviewer decisions, PDF reports and daily re-screening.', status: 'IMPLEMENTED', version: '0.1.0' },
     { id: 'M03', name: 'Customer Risk Assessment', description: 'Rule-based customer risk rating from approved CDD answers, country lists and sanctions-screening results, with the reasons for every rating.', status: 'IMPLEMENTED', version: '0.1.0' },
-  { id: 'M04', name: 'PEP / Adverse Media Screening', description: 'Licensed PEP and adverse-media checks.', status: 'NOT_IMPLEMENTED', version: null },
+  { id: 'M04', name: 'Internal Watchlist', description: 'The firm\'s own list of restricted and prohibited names, with the reason; every screening also searches it.', status: 'IMPLEMENTED', version: '0.1.0' },
   { id: 'M05', name: 'Periodic Review & Monitoring', description: 'Review dates, overdue records and re-assessments.', status: 'NOT_IMPLEMENTED', version: null },
   { id: 'M06', name: 'Alerts & Investigations', description: 'Case creation, triage, escalation and resolution.', status: 'NOT_IMPLEMENTED', version: null },
   { id: 'M07', name: 'goAML SAR / STR', description: 'Fillable SAR / STR in the goAML layout, filled from the customer record, exported to Word with a customer folder of documents.', status: 'IMPLEMENTED', version: '0.1.0' },

@@ -21,11 +21,11 @@ export function recordCredential(label: string, email: string, password: string)
 }
 
 /** Creates the vendor Master Configurer with a random password if none exists. Returns the master user. */
-export function ensureMaster(db: Db): { user: AuthUser; created: boolean } {
+export function ensureMaster(db: Db, fixedPassword?: string): { user: AuthUser; created: boolean } {
   const existing = one(db, 'SELECT user_id FROM user_roles WHERE role = ? LIMIT 1', MASTER_ROLE);
   if (existing) return { user: loadUser(db, existing.user_id)!, created: false };
-  const email = (process.env.MASTER_EMAIL ?? 'master@vendor.test').toLowerCase();
-  const password = generatePassword();
+  const email = (process.env.MASTER_EMAIL ?? 'masteradmin@test.com').toLowerCase();
+  const password = fixedPassword ?? generatePassword();
   const id = tx(db, () => {
     const userId = insertUser(db, { orgId: null, email, displayName: 'Master Configurer', roles: [MASTER_ROLE], password, mustChangePassword: false });
     audit(db, { orgId: null, actor: null, category: 'CONFIG', action: 'MASTER_BOOTSTRAPPED', objectType: 'USER', objectId: userId });

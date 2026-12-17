@@ -76,24 +76,31 @@ export class Pdf {
     d.y = y + 26;
     d.x = 50;
   }
-  /** Simple table: widths are fractions of the page width. */
-  table(head: string[], rows: string[][], widths: number[]) {
+  /** Simple table: widths are fractions of the page width. A row may carry a link, shown as a clickable line under its last cell. */
+  table(head: string[], rows: string[][], widths: number[], links: ({ url: string; text: string } | null | undefined)[] = []) {
     const d = this.doc;
     const cols = widths.map((w) => w * this.width);
-    const draw = (cells: string[], bold: boolean) => {
+    const draw = (cells: string[], bold: boolean, link?: { url: string; text: string } | null) => {
       d.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(bold ? 8.5 : 9);
-      const h = Math.max(...cells.map((c, i) => d.heightOfString(this.t(c), { width: cols[i] - 8 }))) + 8;
+      const lastW = cols[cols.length - 1] - 8;
+      const linkH = link ? d.heightOfString(this.t(link.text), { width: lastW }) + 2 : 0;
+      const h = Math.max(...cells.map((c, i) => d.heightOfString(this.t(c), { width: cols[i] - 8 }) + (i === cells.length - 1 ? linkH : 0))) + 8;
       if (d.y + h > d.page.height - 70) d.addPage();
       const y = d.y;
       if (bold) d.rect(50, y, this.width, h).fill('#eef2f8').fillColor('#000');
       let x = 50;
       cells.forEach((c, i) => { d.fillColor(bold ? '#334' : '#000').text(this.t(c), x + 4, y + 4, { width: cols[i] - 8 }); x += cols[i]; });
+      if (link) {
+        const ly = y + 4 + d.heightOfString(this.t(cells[cells.length - 1]), { width: lastW }) + 2;
+        d.font('Helvetica').fontSize(9).fillColor('#1f6feb').text(this.t(link.text), 50 + this.width - cols[cols.length - 1] + 4, ly, { width: lastW, link: link.url, underline: true });
+        d.fillColor('#000');
+      }
       d.moveTo(50, y + h).lineTo(50 + this.width, y + h).strokeColor('#dfe4ec').lineWidth(0.5).stroke();
       d.y = y + h;
       d.x = 50;
     };
     draw(head, true);
-    for (const r of rows) draw(r, false);
+    rows.forEach((r, i) => draw(r, false, links[i]));
     d.moveDown(0.5);
   }
 

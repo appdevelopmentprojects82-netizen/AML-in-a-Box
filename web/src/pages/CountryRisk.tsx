@@ -44,13 +44,14 @@ export function MasterCountryRiskPage() {
       {st && (
         <div className="card">
           <h2>Country-risk table</h2>
-          <div className="notice warn"><b>No IBM data is built in.</b> IBM's country risk rating is a licensed product and no public IBM feed was found, so this application cannot download it by itself. The table holds <b>{st.entries}</b> countries from <b>{st.source ?? 'no source'}</b>{st.asOf ? ` (as of ${st.asOf})` : ''}.
-            To use IBM's ratings, either upload the licensed file below (CSV: country, rating Low/Medium/High) or set <code>COUNTRY_RISK_FEED_URL</code> on the server to the feed IBM gave you; it is then fetched every day.</div>
+          <div className="notice info"><b>Source: Basel AML Index, Basic (Public) Edition.</b> Each country has a score from 0 to 10 (10 = highest risk). Basel groups the scores as <b>Lower below 4.53</b> (Low), <b>4.53 to 5.90</b> (Medium) and <b>above 5.90</b> (High), the levels it published for December 2026 until its next annual update. The table holds <b>{st.entries}</b> countries from <b>{st.source ?? 'no source'}</b>{st.asOf ? ` (as of ${st.asOf})` : ''}.
+            {st.source && !/Basel/i.test(st.source) && <> <b>Basel scores have not been loaded yet</b>, so the table is only the FATF-based starting table: countries it does not list have no rating.</>}
+            The Basic ranking needs a free registration at index.baselgovernance.org (its API is a paid service), so it cannot be downloaded by this application on its own. Upload the ranking below (CSV with two columns: country, score) or set <code>COUNTRY_RISK_FEED_URL</code> to a CSV address; it is then read every day. Countries the Basic ranking leaves out (for example Russia and Cuba) get no rating from it.</div>
           <p className="small">Low {st.counts.LOW} · Medium {st.counts.MEDIUM} · High {st.counts.HIGH} · Feed: {st.feedConfigured ? <b>configured ({st.feedUrl})</b> : 'not configured'}
             {st.lastCheck && <> · Last check {fmt(st.lastCheck.at)}: {st.lastCheck.outcome} — {st.lastCheck.message}</>}</p>
           <div className="grid2">
             <label className="f">CSV file<input type="file" accept=".csv,text/csv" ref={fileRef} /></label>
-            <label className="f">Name of the source <span className="help">Shown on every assessment, e.g. "IBM Financial Crimes Insight, licensed file of 2026-12-01".</span><input type="text" value={source} onChange={(e) => setSource(e.target.value)} maxLength={120} /></label>
+            <label className="f">Name of the source <span className="help">Shown on every assessment, leave empty to use "Basel AML Index 2026, Basic (Public) Edition" when the file holds scores.</span><input type="text" value={source} onChange={(e) => setSource(e.target.value)} maxLength={120} /></label>
           </div>
           <div className="row" style={{ marginTop: 10 }}>
             <button className="primary" onClick={upload} disabled={busy}>Upload and replace the table</button>

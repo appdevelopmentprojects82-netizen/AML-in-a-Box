@@ -3,18 +3,27 @@ import PDFDocument from 'pdfkit';
 import type { CddCaseDetailV1 } from '../m01-cdd/contracts.ts';
 import { RISK, SCREENING, word } from './report-data.ts';
 import type { ReportFilter, ReportLine } from './report-data.ts';
+import { dmy, dmyTime } from '../../platform/dates.ts';
+import { countryName } from '../m03-risk/rules.ts';
 
 export interface ReportMeta { firmName: string; generatedBy: string; generatedAt: string }
 export interface ArchiveLine { fileName: string; classId: string; archivedAt: string; retainUntil: string; status: string; sha256: string }
 
-const utc = (iso: string | null) => (iso ? `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC` : '-');
+const utc = (iso: string | null) => dmyTime(iso);
 const asDate = (iso: string | null) => (iso ? new Date(iso) : null);
 
 function filterText(f: ReportFilter): string {
   const parts = [`Date basis: ${f.basis === 'approved' ? 'CDD approved date' : 'case created date'}`,
-    `From: ${f.from ?? 'any'}`, `To: ${f.to ?? 'any'}`];
+    `From: ${f.from ? dmy(f.from) : 'any'}`, `To: ${f.to ? dmy(f.to) : 'any'}`];
   if (f.status) parts.push(`Status: ${word(f.status)}`);
   if (f.type) parts.push(`Type: ${word(f.type)}`);
+  if (f.nationality) parts.push(`Nationality: ${countryName(f.nationality)}`);
+  if (f.residenceStatus) parts.push(`Residence status: ${f.residenceStatus === 'UAE_RESIDENT' ? 'UAE resident' : 'Non-resident'}`);
+  if (f.residence) parts.push(`Country of residence: ${countryName(f.residence)}`);
+  if (f.occupation) parts.push(`Occupation contains: ${f.occupation}`);
+  if (f.incomeType) parts.push(`Income: ${f.incomeType === 'salaried' ? 'salaried' : 'self-employed'}`);
+  if (f.risk) parts.push(`Risk rating: ${word(f.risk)}`);
+  if (f.screening) parts.push(`Screening: ${word(f.screening)}`);
   return `${parts.join('; ')} (dates in UTC)`;
 }
 
@@ -57,7 +66,7 @@ export async function customerListXlsx(lines: ReportLine[], f: ReportFilter, met
     ws.addRow({ no: l.customerNumber, name: l.name, type: word(l.customerType), status: word(l.status), created: asDate(l.createdAt), by: l.createdBy,
       sub: asDate(l.firstSubmittedAt), appr: asDate(l.approvedAt), apprBy: l.approvedBy ?? '', phone: l.phone, email: l.email, rev: l.revisions, scr: l.screening, risk: l.risk });
   }
-  for (const key of ['created', 'sub', 'appr']) ws.getColumn(key).numFmt = 'yyyy-mm-dd hh:mm';
+  for (const key of ['created', 'sub', 'appr']) ws.getColumn(key).numFmt = 'dd-mmm-yyyy hh:mm';
   ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: ws.columnCount } };
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
@@ -91,7 +100,7 @@ export async function customerDetailXlsx(d: CddCaseDetailV1, archive: ArchiveLin
   docs.columns = [{ header: 'File name', width: 44 }, { header: 'Category', width: 28 }, { header: 'Size (KB)', width: 11 }, { header: 'Document date', width: 14 },
     { header: 'Uploaded by', width: 24 }, { header: 'Uploaded (UTC)', width: 22 }, { header: 'SHA-256', width: 68 }];
   styleHeader(docs.getRow(1));
-  d.documents.forEach((x) => docs.addRow([x.fileName, x.category, Math.max(1, Math.round(x.sizeBytes / 1024)), x.documentDate ?? '', x.uploadedBy, utc(x.uploadedAt), x.sha256]));
+  d.documents.forEach((x) => docs.addRow([x.fileName, x.category, Math.max(1, Math.round(x.sizeBytes / 1024)), dmy(x.documentDate) ?? '', x.uploadedBy, utc(x.uploadedAt), x.sha256]));
 
   const rev = wb.addWorksheet('Revisions and decisions');
   rev.columns = [{ header: 'Date and time (UTC)', width: 22 }, { header: 'Revision', width: 10 }, { header: 'Event', width: 34 }, { header: 'By', width: 26 }, { header: 'Comment', width: 80 }];
@@ -103,7 +112,7 @@ export async function customerDetailXlsx(d: CddCaseDetailV1, archive: ArchiveLin
     ar.columns = [{ header: 'File name', width: 44 }, { header: 'Retention class', width: 28 }, { header: 'Archived (UTC)', width: 22 }, { header: 'Retain until', width: 14 },
       { header: 'Status', width: 24 }, { header: 'SHA-256', width: 68 }];
     styleHeader(ar.getRow(1));
-    archive.forEach((a) => ar.addRow([a.fileName, word(a.classId), utc(a.archivedAt), a.retainUntil.slice(0, 10), word(a.status), a.sha256]));
+    archive.forEach((a) => ar.addRow([a.fileName, word(a.classId), utc(a.archivedAt), dmy(a.retainUntil), word(a.status), a.sha256]));
   }
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
@@ -231,12 +240,12 @@ export function customerDetailPdf(d: CddCaseDetailV1, archive: ArchiveLine[] | n
   heading(`Documents attached (${d.documents.length})`);
   if (d.documents.length === 0) doc.font('Helvetica').fontSize(10).text('No documents attached.', { width });
   d.documents.forEach((x, i) => row(`${i + 1}. ${x.fileName}`,
-    `${x.category} - ${Math.max(1, Math.round(x.sizeBytes / 1024))} KB${x.documentDate ? ` - dated ${x.documentDate}` : ''}\nUploaded ${utc(x.uploadedAt)} by ${x.uploadedBy}\nSHA-256 ${x.sha256}`));
+    `${x.category} - ${Math.max(1, Math.round(x.sizeBytes / 1024))} KB${x.documentDate ? ` - dated ${dmy(x.documentDate)}` : ''}\nUploaded ${utc(x.uploadedAt)} by ${x.uploadedBy}\nSHA-256 ${x.sha256}`));
 
   if (archive) {
     heading(`Archive (M10) - ${archive.length} document(s)`);
     if (archive.length === 0) doc.font('Helvetica').fontSize(10).text('Nothing archived for this customer.', { width });
-    archive.forEach((a, i) => row(`${i + 1}. ${a.fileName}`, `${word(a.classId)} - archived ${utc(a.archivedAt)} - retain until ${a.retainUntil.slice(0, 10)} - ${word(a.status)}`));
+    archive.forEach((a, i) => row(`${i + 1}. ${a.fileName}`, `${word(a.classId)} - archived ${utc(a.archivedAt)} - retain until ${dmy(a.retainUntil)} - ${word(a.status)}`));
   }
 
   heading('Case audit trail');

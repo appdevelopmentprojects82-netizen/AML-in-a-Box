@@ -167,7 +167,7 @@ test('R06 Customer detail report: all information, case trail with comments, doc
   const flat = d.body.sections.flatMap((s: any) => s.entries.flatMap((e: any) => e.fields));
   assert.equal(flat.find((f: any) => f.label === 'Full name').value, 'Alice Synthetic');
   assert.equal(flat.find((f: any) => f.label === 'Nationality').value, 'United Arab Emirates');
-  assert.equal(flat.find((f: any) => f.label === 'Date of birth').value, '31 January 1990');
+  assert.equal(flat.find((f: any) => f.label === 'Date of birth').value, '31-Jan-1990');
   assert.equal(d.body.documents.length, 1);
   assert.equal(d.body.documents[0].category, 'Identity document');
   assert.deepEqual(d.body.trail.map((e: any) => e.action), ['Case Created', 'Submitted for Approval by Maker', 'Approved by Checker']);

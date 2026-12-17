@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { api, label } from '../api';
+import { api, fmt, label } from '../api';
 import { ErrorNote, useSession } from '../App';
 
 /** User administration shared by the Master Configurer (any firm) and the Firm Admin (own firm). */
@@ -102,7 +102,7 @@ export function AuditTable({ events, showOrg }: { events: any[]; showOrg?: boole
       <tbody>
         {events.map((e) => (
           <tr key={e.id}>
-            <td className="nowrap">{new Date(e.at).toLocaleString()}</td>
+            <td className="nowrap">{fmt(e.at)}</td>
             <td>{e.actor}</td>
             {showOrg && <td>{e.organization ?? '—'}</td>}
             <td><code>{e.action}</code></td>

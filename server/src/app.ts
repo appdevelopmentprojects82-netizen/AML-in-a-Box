@@ -16,6 +16,7 @@ import { masterTemplateRoutes } from './modules/m01-cdd/template.routes.ts';
 import { EventBus } from './platform/events.ts';
 import { ApprovalRouting } from './platform/routing.ts';
 import { reportRoutes } from './modules/m13-reports/reports.routes.ts';
+import { watchlistRoutes } from './modules/m04-watchlist/watchlist.routes.ts';
 import { policyRoutes } from './modules/m09-policies/policies.routes.ts';
 import { db360Routes } from './modules/m15-360/db360.routes.ts';
 import { sarRoutes } from './modules/m07-sar/sar.routes.ts';
@@ -93,6 +94,7 @@ export function createApp(opts: AppOptions) {
   api.use('/firm/cdd', firmOnly, requireModule(db, 'M01'), cddRoutes(deps));
   api.use('/firm/risk', firmOnly, requireModule(db, 'M03'), riskRoutes(deps));
   api.use('/firm/sanctions', firmOnly, requireModule(db, 'M02'), sanctionsRoutes(deps));
+  api.use('/firm/watchlist', firmOnly, requireModule(db, 'M04'), watchlistRoutes(deps));
   api.use('/firm/policies', firmOnly, requireModule(db, 'M09'), policyRoutes(deps));
   api.use('/firm/db360', firmOnly, requireModule(db, 'M15'), db360Routes(deps));
   api.use('/firm/sar', firmOnly, requireModule(db, 'M07'), sarRoutes(deps));

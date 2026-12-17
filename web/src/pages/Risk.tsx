@@ -110,7 +110,7 @@ export function AssessmentView({ a, canAssess, onNew }: { a: any; canAssess: boo
       <div className="spread">
         <h2 style={{ margin: 0 }}>{a.customerNumber}{a.customerName ? ` · ${a.customerName}` : ''} — {res.status === 'INCOMPLETE' ? 'cannot be rated yet' : <>overall <RatingBadge r={a.overall} /></>}</h2>
         <div className="row">
-          <Link className="btn" to={`/cdd?q=${a.customerNumber}`}>Open CDD case</Link>
+          <Link className="btn" to={a.customerId ? `/cdd/${a.customerId}` : '/cdd-dashboard'}>Open CDD case</Link>
           {canAssess && <button onClick={reassess} disabled={busy}>{busy ? 'Assessing…' : 'Assess again now'}</button>}
         </div>
       </div>

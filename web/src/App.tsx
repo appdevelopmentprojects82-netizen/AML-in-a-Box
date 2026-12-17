@@ -5,7 +5,7 @@ import { ApiError, api, fmt, setCsrf } from './api';
 import type { Me, Meta, ModuleInfo } from './api';
 import { OrgDetail, OrgList, MasterAudit } from './pages/Master';
 import { TemplateBuilder } from './pages/TemplateBuilder';
-import { CddDashboard, CddTasks } from './pages/CddList';
+import { CddDashboard, CddQueue, CddTasks } from './pages/CddList';
 import { CddDetail } from './pages/CddDetail';
 import { FirmAudit, FirmUsers } from './pages/FirmAdmin';
 import { ArchivePage } from './pages/Archive';
@@ -17,6 +17,7 @@ import { Db360Page } from './pages/Db360';
 import { SarPage } from './pages/Sar';
 import { DocReaderPage } from './pages/DocReader';
 import { PoliciesPage } from './pages/Policies';
+import { WatchlistPage } from './pages/Watchlist';
 import { MasterCountryRiskPage } from './pages/CountryRisk';
 
 interface Session { me: Me; meta: Meta; modules: ModuleInfo[]; reload: () => Promise<void>; logout: () => Promise<void> }
@@ -167,7 +168,7 @@ function Shell({ children }: { children: ReactNode }) {
         <button onClick={logout}>Sign out</button>
       </header>
       <div className="main">
-        <div className="banner">Prototype for testing with <b>synthetic data only</b>. Not legally reviewed, not production-ready. AI features need an API key on the server; the country-risk table holds no IBM data until a licensed file is loaded.</div>
+        <div className="banner">Prototype for testing with <b>synthetic data only</b>. Not legally reviewed, not production-ready. AI features need an API key on the server; country ratings come from the Basel AML Index (Basic edition) once its file is loaded.</div>
         <div className="content">{children}</div>
       </div>
     </div>
@@ -220,7 +221,8 @@ export function App() {
             </>
           ) : (
             <>
-              <Route path="/cdd" element={<CddDashboard />} />
+              <Route path="/cdd" element={<CddQueue />} />
+              <Route path="/cdd-dashboard" element={<CddDashboard />} />
               <Route path="/cdd-tasks" element={<CddTasks />} />
               <Route path="/cdd/:id" element={<CddDetail />} />
               <Route path="/archive" element={<ArchivePage />} />
@@ -235,6 +237,7 @@ export function App() {
               <Route path="/sar/:id" element={<SarPage />} />
               <Route path="/doc-reader" element={<DocReaderPage />} />
               <Route path="/policies" element={<PoliciesPage />} />
+              <Route path="/watchlist" element={<WatchlistPage />} />
               <Route path="/firm/users" element={<FirmUsers />} />
               <Route path="/firm/audit" element={<FirmAudit />} />
             </>

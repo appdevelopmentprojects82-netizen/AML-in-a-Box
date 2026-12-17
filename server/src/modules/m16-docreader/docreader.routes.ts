@@ -9,9 +9,11 @@ import { requireRole } from '../../platform/auth.ts';
 import { HttpError, bad, currentUser, tenantOf } from '../../platform/http.ts';
 import type { Deps } from '../../platform/http.ts';
 import { MAX_UPLOAD_BYTES, detectFileType, safeFileName } from '../m01-cdd/documents.ts';
-import { READABLE, extractFile, mergeDocuments } from './extract.ts';
+import { COMPANY_KEYS, CORPORATE_DOC_TYPES, IDENTITY_DOC_TYPES, READABLE, extractFile, mergeDocuments } from './extract.ts';
 import type { ExtractedDocument } from './extract.ts';
 import { buildReaderPdf } from './reader-pdf.ts';
+import { buildStructure } from './structure.ts';
+import type { StructureInput } from './structure.ts';
 
 /**
  * Document reader: upload several documents, get the details the AI could read as editable suggestions, and produce a PDF
@@ -40,18 +42,45 @@ export function docReaderRoutes(deps: Deps): Router {
       const type = detectFileType(fileName, f.buffer);
       const mime = READABLE[path.extname(fileName).toLowerCase()];
       if (!type || !mime) {
-        docs.push({ fileName, readable: false, documentType: null, fields: [], owners: [], links: [], notes: '', warnings: ['Only PDF, JPG and PNG documents can be read. Type in the details by hand.'] });
+        docs.push({ fileName, readable: false, documentType: null, fields: [], owners: [], officers: [], links: [], notes: '', warnings: ['Only PDF, JPG and PNG documents can be read. Type in the details by hand.'] });
         continue;
       }
       try {
         docs.push(await extractFile(fileName, mime, f.buffer));
       } catch (e: any) {
-        docs.push({ fileName, readable: false, documentType: null, fields: [], owners: [], links: [], notes: '', warnings: [`Could not be read: ${String(e?.message ?? e).slice(0, 200)}`] });
+        docs.push({ fileName, readable: false, documentType: null, fields: [], owners: [], officers: [], links: [], notes: '', warnings: [`Could not be read: ${String(e?.message ?? e).slice(0, 200)}`] });
       }
     }
     // Counts only: no names, numbers or file names in the audit log.
     audit(db, { orgId: tenantOf(res), actor: currentUser(res), category: 'CDD', action: 'DOCUMENT_READER_RUN', objectType: 'DOCUMENT_READER', objectId: 'session', details: { files: files.length, read: docs.filter((d) => d.readable).length } });
-    res.json({ model: status.model, documents: docs, ...mergeDocuments(docs.filter((d) => d.readable)) });
+    const subjectType = req.body?.subjectType === 'COMPANY' ? 'COMPANY' : req.body?.subjectType === 'INDIVIDUAL' ? 'INDIVIDUAL' : null;
+    const readable = docs.filter((d) => d.readable);
+    const merged = mergeDocuments(readable);
+    const hasCorporateDocs = readable.some((d) => d.documentType && CORPORATE_DOC_TYPES.has(d.documentType));
+    const hasIdentityDocs = readable.some((d) => d.documentType && IDENTITY_DOC_TYPES.has(d.documentType));
+    // An individual has no owners, officers or ownership structure: those parts are only returned for a company.
+    const body = subjectType === 'INDIVIDUAL'
+      ? { ...merged, fields: merged.fields.filter((f) => !COMPANY_KEYS.has(f.key)), owners: [], officers: [], links: [] }
+      : merged;
+    res.json({ model: status.model, subjectType, hasCorporateDocs, hasIdentityDocs, documents: docs, ...body });
+  });
+
+  const cleanStructure = (b: any): StructureInput => {
+    const clean = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+    const kind = (v: unknown) => (v === 'person' || v === 'company' ? v : null);
+    return {
+      companyName: clean(b?.companyName, 200), jurisdiction: clean(b?.jurisdiction, 120),
+      owners: (Array.isArray(b?.owners) ? b.owners : []).slice(0, 40).filter((o: any) => clean(o?.name, 200)).map((o: any) => ({ name: clean(o.name, 200), percent: typeof o.percent === 'number' && o.percent >= 0 && o.percent <= 100 ? o.percent : null, percentText: clean(o.percentText, 60), nationality: clean(o.nationality, 80) || null, kind: kind(o.kind), roles: (Array.isArray(o.roles) ? o.roles : []).slice(0, 5).map((x: unknown) => clean(x, 40)).filter(Boolean) })),
+      officers: (Array.isArray(b?.officers) ? b.officers : []).slice(0, 40).filter((o: any) => clean(o?.name, 200)).map((o: any) => ({ name: clean(o.name, 200), role: clean(o.role, 40) || 'Other', kind: kind(o.kind), nationality: clean(o.nationality, 80) || null })),
+      links: (Array.isArray(b?.links) ? b.links : []).slice(0, 80).filter((l: any) => clean(l?.owner, 200) && clean(l?.owned, 200)).map((l: any) => ({ owner: clean(l.owner, 200), owned: clean(l.owned, 200), percent: typeof l.percent === 'number' && l.percent >= 0 && l.percent <= 100 ? l.percent : null })),
+    };
+  };
+
+  /** Builds the company structure chart from the (edited) owners, officers and links. Missing parts come back as marked empty boxes. */
+  r.post('/structure', (req, res) => {
+    const s = buildStructure(cleanStructure(req.body));
+    audit(db, { orgId: tenantOf(res), actor: currentUser(res), category: 'CDD', action: 'DOCUMENT_READER_STRUCTURE', objectType: 'DOCUMENT_READER', objectId: 'session', details: { nodes: s.nodes.length, missing: s.missing.length } });
+    res.json(s);
   });
 
   r.post('/pdf', async (req, res) => {
@@ -62,7 +91,9 @@ export function docReaderRoutes(deps: Deps): Router {
     const owners = (Array.isArray(b.owners) ? b.owners : []).slice(0, 40).map((o: any) => ({ name: clean(o?.name, 200), percent: typeof o?.percent === 'number' ? o.percent : null, nationality: clean(o?.nationality, 80) }));
     const links = (Array.isArray(b.links) ? b.links : []).slice(0, 80).map((l: any) => ({ owner: clean(l?.owner, 200), owned: clean(l?.owned, 200), percent: typeof l?.percent === 'number' ? l.percent : null }));
     const sources = (Array.isArray(b.sources) ? b.sources : []).slice(0, 10).map((s: unknown) => clean(s, 200));
-    const pdf = await buildReaderPdf({ firmName: one(db, 'SELECT name FROM organizations WHERE id = ?', tenantOf(res)).name, generatedBy: user.displayName, generatedAt: now(), fields, owners, links, sources });
+    const structure = b.structure === true ? buildStructure(cleanStructure(b)) : null;
+    const officers = structure ? cleanStructure(b).officers : [];
+    const pdf = await buildReaderPdf({ firmName: one(db, 'SELECT name FROM organizations WHERE id = ?', tenantOf(res)).name, generatedBy: user.displayName, generatedAt: now(), fields, owners, officers, links, structure, sources });
     audit(db, { orgId: tenantOf(res), actor: user, category: 'CDD', action: 'DOCUMENT_READER_PDF', objectType: 'DOCUMENT_READER', objectId: 'session', details: { fields: fields.length } });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Length', String(pdf.length));

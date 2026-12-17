@@ -9,9 +9,12 @@ import { listCddReportRowsV1 } from '../m01-cdd/contracts.ts';
 import { LIST_SOURCES, entriesOfVersion, latestVersion } from './lists.ts';
 import type { ListSource } from './lists.ts';
 import { normalizeName, scoreTokens } from './matching.ts';
+import { watchlistEntries, matchWatchlist } from '../m04-watchlist/watchlist.ts';
+import { dmy, dmyTime } from '../../platform/dates.ts';
 
-export const DEFAULT_THRESHOLD = 85;
-export const DEFAULT_FLOOR = 60;
+/** Only results of 80% or more are kept and shown; anything lower is simply "No Match Found". */
+export const DEFAULT_THRESHOLD = 80;
+export const DEFAULT_FLOOR = 80;
 const MAX_HITS = 50;
 
 export function settingsFor(db: Db, orgId: string) {
@@ -30,6 +33,11 @@ export interface ScreenInput {
   customerNumber: string | null;
   trigger: 'MANUAL' | 'CDD_CASE' | 'DAILY_RESCREEN';
   actor: AuthUser | null;
+  /** Free text the user gives about the name (who the person is). Stored with the screening and used by the adverse-media search. */
+  contextNote?: string | null;
+  /** Identifiers known from the case; an exact passport / ID match with an internal watchlist entry is a potential match whatever the name. */
+  passportNo?: string | null;
+  nationalId?: string | null;
 }
 
 /**
@@ -42,7 +50,7 @@ export function runScreening(db: Db, input: ScreenInput): string {
   const q = normalizeName(input.name);
   if (q.length === 0) throw bad('Enter a name to screen');
   const { thresholdPct, floorPct } = settingsFor(db, input.orgId);
-  const used: { source: ListSource; versionId: string; fetchedAt: string; generatedAt: string | null }[] = [];
+  const used: { source: ListSource | 'INTERNAL'; versionId: string; fetchedAt: string; generatedAt: string | null }[] = [];
   const missing: string[] = [];
   const entries = [];
   for (const source of Object.keys(LIST_SOURCES) as ListSource[]) {
@@ -51,7 +59,9 @@ export function runScreening(db: Db, input: ScreenInput): string {
     used.push({ source, versionId: v.id, fetchedAt: v.fetched_at, generatedAt: v.source_generated_at });
     entries.push(...entriesOfVersion(db, v.id));
   }
-  if (used.length === 0) throw conflict('NO_LISTS_LOADED', 'No official sanctions list has been loaded yet, so nothing can be screened');
+  const watch = watchlistEntries(db, input.orgId);
+  const internalFound = matchWatchlist(watch, q, input, floorPct, thresholdPct);
+  if (used.length === 0 && watch.length === 0) throw conflict('NO_LISTS_LOADED', 'No official sanctions list has been loaded yet, so nothing can be screened');
 
   const found: { entry: (typeof entries)[number]; name: string; kind: string; score: number; birth: 'MATCH' | 'NO_MATCH' | 'UNKNOWN' }[] = [];
   for (const entry of entries) {
@@ -69,13 +79,15 @@ export function runScreening(db: Db, input: ScreenInput): string {
   const potential = found.filter((f) => f.score >= thresholdPct);
   const below = found.filter((f) => f.score < thresholdPct).slice(0, Math.max(0, MAX_HITS - potential.length));
   const hits = [...potential, ...below];
+  // The firm's own watchlist is always searched; it is listed as a source even when it is empty.
+  used.push({ source: 'INTERNAL', versionId: 'internal', fetchedAt: now(), generatedAt: null });
 
   const id = newId();
   tx(db, () => {
-    run(db, `INSERT INTO m02_screenings (id, org_id, subject_name, subject_type, birth_year, customer_id, customer_number, trigger_type, run_by, run_at, threshold_pct, floor_pct, lists_used, lists_missing)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    run(db, `INSERT INTO m02_screenings (id, org_id, subject_name, subject_type, birth_year, customer_id, customer_number, trigger_type, run_by, run_at, threshold_pct, floor_pct, lists_used, lists_missing, context_note)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id, input.orgId, input.name.trim(), input.subjectType, input.birthYear, input.customerId, input.customerNumber, input.trigger, input.actor?.id ?? null, now(),
-      thresholdPct, floorPct, JSON.stringify(used), JSON.stringify(missing));
+      thresholdPct, floorPct, JSON.stringify(used), JSON.stringify(missing), input.contextNote?.trim() || null);
     for (const h of hits) {
       const hitId = newId();
       run(db, `INSERT INTO m02_hits (id, screening_id, org_id, entry_id, source, ref, matched_name, matched_kind, score, band, birth_year_match)
@@ -83,9 +95,14 @@ export function runScreening(db: Db, input: ScreenInput): string {
         hitId, id, input.orgId, h.entry.id, h.entry.source, h.entry.ref, h.name, h.kind, h.score, h.score >= thresholdPct ? 'POTENTIAL' : 'BELOW_THRESHOLD', h.birth);
       if (input.customerId) carryForward(db, input.orgId, input.customerId, hitId, h.entry.source, h.entry.ref, h.entry.contentHash, h.name);
     }
+    for (const w of internalFound) {
+      run(db, `INSERT INTO m02_hits (id, screening_id, org_id, entry_id, source, ref, matched_name, matched_kind, score, band, birth_year_match, watch_snapshot)
+               VALUES (?, ?, ?, NULL, 'INTERNAL', ?, ?, ?, ?, ?, ?, ?)`,
+        newId(), id, input.orgId, w.entry.number, w.name, w.kind, w.score, w.score >= thresholdPct ? 'POTENTIAL' : 'BELOW_THRESHOLD', w.birth, JSON.stringify(w.entry));
+    }
     // Names are personal data: the audit event holds ids and counts only.
     audit(db, { orgId: input.orgId, actor: input.actor, category: 'CDD', action: 'SANCTIONS_SCREENING_RUN', objectType: 'SCREENING', objectId: id,
-      details: { trigger: input.trigger, customerId: input.customerId, potential: potential.length, belowThreshold: below.length, listsMissing: missing } });
+      details: { trigger: input.trigger, customerId: input.customerId, potential: potential.length + internalFound.filter((w) => w.score >= thresholdPct).length, belowThreshold: below.length, internalHits: internalFound.length, listsMissing: missing } });
   });
   return id;
 }
@@ -96,17 +113,17 @@ export function runScreening(db: Db, input: ScreenInput): string {
  * re-decided every day. A TRUE_MATCH is never carried forward.
  */
 function carryForward(db: Db, orgId: string, customerId: string, hitId: string, source: string, ref: string, contentHash: string, matchedName: string) {
-  const prior = one(db, `SELECT d.id, d.decided_at, d.reason FROM m02_decisions d
+  const prior = one(db, `SELECT d.id, d.decided_at, d.reason FROM m02_current_decisions d
                            JOIN m02_hits h ON h.id = d.hit_id JOIN m02_screenings s ON s.id = h.screening_id JOIN m02_list_entries e ON e.id = h.entry_id
                           WHERE d.org_id = ? AND s.customer_id = ? AND h.source = ? AND h.ref = ? AND h.matched_name = ? AND e.content_hash = ?
-                            AND d.decision = 'FALSE_MATCH' ORDER BY d.decided_at DESC, d.rowid DESC LIMIT 1`, orgId, customerId, source, ref, matchedName, contentHash);
+                            AND d.decision = 'FALSE_MATCH' ORDER BY d.decided_at DESC LIMIT 1`, orgId, customerId, source, ref, matchedName, contentHash);
   if (!prior) return;
   run(db, `INSERT INTO m02_decisions (id, org_id, hit_id, decision, reason, actor_id, decided_at, carried_from) VALUES (?, ?, ?, 'FALSE_MATCH', ?, NULL, ?, ?)`,
-    newId(), orgId, hitId, `Carried forward from the false-match decision of ${prior.decided_at.slice(0, 10)} (same customer, same unchanged list entry). Original reason: ${prior.reason}`.slice(0, 2000), now(), prior.id);
+    newId(), orgId, hitId, `Carried forward from the false-match decision of ${dmy(prior.decided_at)} (same customer, same unchanged list entry). Original reason: ${prior.reason}`.slice(0, 2000), now(), prior.id);
 }
 
 export function statusOf(db: Db, screeningId: string): ScreeningStatus {
-  const rows = all(db, `SELECT h.band, d.decision FROM m02_hits h LEFT JOIN m02_decisions d ON d.hit_id = h.id WHERE h.screening_id = ?`, screeningId);
+  const rows = all(db, `SELECT h.band, d.decision FROM m02_hits h LEFT JOIN m02_current_decisions d ON d.hit_id = h.id WHERE h.screening_id = ?`, screeningId);
   if (rows.some((r) => r.decision === 'TRUE_MATCH')) return 'TRUE_MATCH';
   const potential = rows.filter((r) => r.band === 'POTENTIAL');
   if (potential.some((r) => !r.decision)) return 'PENDING_REVIEW';
@@ -114,13 +131,20 @@ export function statusOf(db: Db, screeningId: string): ScreeningStatus {
   return 'NO_MATCH';
 }
 
-export function decideHit(db: Db, actor: AuthUser, hitId: string, decision: 'TRUE_MATCH' | 'FALSE_MATCH', reason: string) {
+/**
+ * Records a true / false match decision. A result that already has one can be changed only when `canAmend` is true (the
+ * maker, while the case is a draft or was referred back). The change is a new row that points at the one it replaces;
+ * the earlier decision and its reason stay on record.
+ */
+export function decideHit(db: Db, actor: AuthUser, hitId: string, decision: 'TRUE_MATCH' | 'FALSE_MATCH', reason: string, canAmend = false) {
   tx(db, () => {
     const hit = one(db, 'SELECT * FROM m02_hits WHERE id = ? AND org_id = ?', hitId, actor.orgId);
     if (!hit) return null;
-    if (one(db, 'SELECT 1 AS x FROM m02_decisions WHERE hit_id = ?', hitId)) throw conflict('ALREADY_DECIDED', 'This result already has a decision');
-    run(db, 'INSERT INTO m02_decisions (id, org_id, hit_id, decision, reason, actor_id, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?)', newId(), hit.org_id, hitId, decision, reason, actor.id, now());
-    audit(db, { orgId: hit.org_id, actor, category: 'CDD', action: 'SANCTIONS_DECISION', objectType: 'SCREENING', objectId: hit.screening_id, details: { hitId, decision } });
+    const current = one(db, 'SELECT id, decision FROM m02_current_decisions WHERE hit_id = ?', hitId);
+    if (current && !canAmend) throw conflict('ALREADY_DECIDED', 'This result already has a decision, and it can no longer be changed: the case has been submitted or you are not its maker');
+    if (current && current.decision === decision) throw conflict('NO_CHANGE', `This result is already recorded as ${decision === 'TRUE_MATCH' ? 'a true match' : 'a false match'}`);
+    run(db, 'INSERT INTO m02_decisions (id, org_id, hit_id, decision, reason, actor_id, decided_at, supersedes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', newId(), hit.org_id, hitId, decision, reason, actor.id, now(), current?.id ?? null);
+    audit(db, { orgId: hit.org_id, actor, category: 'CDD', action: current ? 'SANCTIONS_DECISION_AMENDED' : 'SANCTIONS_DECISION', objectType: 'SCREENING', objectId: hit.screening_id, details: { hitId, decision } });
     return hit;
   });
   return one(db, 'SELECT screening_id FROM m02_hits WHERE id = ?', hitId)?.screening_id as string | undefined;

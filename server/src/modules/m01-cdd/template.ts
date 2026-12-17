@@ -3,6 +3,8 @@
  * Definitions are pure data. No expressions, regexes, SQL or HTML from the configurer are ever executed.
  */
 
+import { PHONE_HELP, normalizePhone } from '../../platform/phone.ts';
+
 export const FIELD_TYPES = ['text', 'longtext', 'number', 'date', 'select', 'multiselect', 'yesno', 'email', 'country', 'document', 'currency'] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 
@@ -69,6 +71,8 @@ export interface FieldDef {
   riskRole?: RiskRole;
   /** What the field holds (see DATA_ROLES). */
   dataRole?: DataRole;
+  /** number amount fields: id of a currency field of the same section, shown as a drop-down beside the amount. */
+  currencyFieldId?: string;
   /** Show (and require) this field only when another field of the same section has this value. For a yes/no field use "true" or "false". */
   showIf?: { fieldId: string; equals: string };
 }
@@ -194,6 +198,12 @@ export function normalizeDefinition(input: unknown): { definition: TemplateDefin
         }
       }
       if (type === 'date' && f.noFuture === true) field.noFuture = true;
+      if (f.currencyFieldId !== undefined && f.currencyFieldId !== null && f.currencyFieldId !== '') {
+        const cf = (fields as any[]).find((x) => isObj(x) && x.id === f.currencyFieldId);
+        if (type !== 'number' || field.format !== 'amount') errors.push(`${fw}: only an amount field can have a currency beside it`);
+        else if (!cf || cf.type !== 'currency') errors.push(`${fw}: the currency field must be a currency field of this section`);
+        else field.currencyFieldId = String(f.currencyFieldId);
+      }
       if (f.riskRole !== undefined && f.riskRole !== null && f.riskRole !== '') {
         const role = f.riskRole as RiskRole;
         if (!RISK_ROLES.includes(role)) errors.push(`${fw}: unknown risk role`);
@@ -296,7 +306,12 @@ function checkField(f: FieldDef, v: unknown, submit: boolean, docIds: Set<string
       if (typeof v !== 'string') return { error: 'Must be text' };
       const max = f.maxLength ?? (f.type === 'text' ? 500 : 5000);
       // National ID numbers are stored without dashes or spaces, so they can be searched and compared exactly.
-      const stored = f.dataRole === 'NATIONAL_ID_NUMBER' ? v.replace(/[\s-]/g, '') : v;
+      let stored = f.dataRole === 'NATIONAL_ID_NUMBER' ? v.replace(/[\s-]/g, '') : v;
+      if (f.dataRole === 'PHONE') {
+        const ph = normalizePhone(v);
+        if (!ph.ok) return { error: `Not a valid phone number. ${PHONE_HELP}` };
+        stored = ph.value;
+      }
       return stored.length > max ? { error: `Maximum ${max} characters` } : { value: stored };
     }
     case 'email':

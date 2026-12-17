@@ -225,7 +225,7 @@ test('V06 Organogram layout: owners above, owned companies below', async () => {
 });
 
 test('V07 Adverse media: a search with sources, never without them; "not configured" is never shown as clear', async () => {
-  const findings = [{ headline: 'Synthetic fraud probe', source: 'Example News', url: 'https://news.example.test/a', date: '2026-01-02', topic: 'fraud', excerpt: 'Probe into a person of this name' },
+  const findings = [{ sameSubject: true, headline: 'Synthetic fraud probe', source: 'Example News', url: 'https://news.example.test/a', date: '2026-01-02', topic: 'fraud', excerpt: 'Probe into a person of this name' },
     { headline: 'No source', source: 'x', url: '', date: '', topic: 'fraud', excerpt: 'dropped' }];
   const { refreshUnList } = await import('../src/modules/m02-sanctions/lists.ts');
   assert.equal((await refreshUnList(app.db, async () => ({ status: 200, body: Buffer.from(unXml()) }))).outcome, 'CHANGED');
@@ -245,14 +245,13 @@ test('V07 Adverse media: a search with sources, never without them; "not configu
   assert.equal((await officer.client.post('/firm/sanctions/screen', { name: 'Unchecked Person' })).body.adverseMedia.status, 'NOT_CONFIGURED');
   process.env.ANTHROPIC_API_KEY = 'test-key-not-real';
 
-  // A Compliance Officer decision: a TRUE adverse-media match makes the customer Restricted.
+  // Articles the AI judged to be about the customer make the customer Restricted, with no manual decision.
   setAiClientForTests(async () => ({ model: 'fake', searched: true, text: JSON.stringify({ summary: 'one', findings }) }));
   const c = await createCase(maker, 'Media Mark');
   const scr = await officer.client.post('/firm/sanctions/screen-customer', { customerId: c.id });
   assert.equal(scr.status, 201);
   assert.equal(scr.body.adverseMedia.status, 'POTENTIAL_ADVERSE');
-  assert.equal((await maker.client.post(`/firm/sanctions/adverse-media/${scr.body.adverseMedia.id}/decision`, { decision: 'TRUE_MATCH', reason: 'x' })).status, 403);
-  assert.equal((await officer.client.post(`/firm/sanctions/adverse-media/${scr.body.adverseMedia.id}/decision`, { decision: 'TRUE_MATCH', reason: 'The article is about this customer' })).status, 200);
+  assert.equal((await officer.client.post(`/firm/sanctions/adverse-media/${scr.body.adverseMedia.id}/decision`, { decision: 'TRUE_MATCH', reason: 'The article is about this customer' })).status, 404, 'no person records a true / false decision on adverse media: the AI judges it');
   assert.equal((await officer.client.get(`/firm/risk/customers/${c.id}`)).body.latest.overall, 'RESTRICTED');
   const report = await officer.client.get(`/firm/sanctions/screenings/${scr.body.id}/report.pdf`);
   assert.equal(report.status, 200);

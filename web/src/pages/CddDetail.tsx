@@ -4,7 +4,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, api, fmt, label } from '../api';
 import type { TemplateDefinition } from '../api';
 import { ErrorNote, useSession } from '../App';
-import { FormRenderer, newItemId } from '../components/FormRenderer';
+import { DateInput, FormRenderer, newItemId } from '../components/FormRenderer';
 import { Organogram } from '../components/Organogram';
 import { ScreeningResult } from './Sanctions';
 import { AssessmentView, CaseRiskCard } from './Risk';
@@ -263,7 +263,7 @@ export function CddDetail() {
                     <select value={upload.partyRef} onChange={(e) => setUpload({ ...upload, partyRef: e.target.value })}>
                       <option value="">The customer</option>{parties.map((x) => <option key={x.ref} value={x.ref}>{x.name}</option>)}
                     </select></label>
-                  <label className="f">Document date<input type="date" value={upload.documentDate} onChange={(e) => setUpload({ ...upload, documentDate: e.target.value })} /></label>
+                  <label className="f">Document date<DateInput value={upload.documentDate} set={(v) => setUpload({ ...upload, documentDate: v })} noFuture /></label>
                 </div>
                 <div className="row" style={{ marginTop: 10 }}>
                   <input type="file" ref={fileRef} accept={meta.upload.extensions.join(',')} required style={{ flex: 1 }}
@@ -291,7 +291,7 @@ export function CddDetail() {
               <h2>Screening</h2>
               <p className="muted small">Checks the customer's name and the owners against the UN, UAE, OFAC, EU and UK lists, and searches public adverse media for financial crime and sanctions.</p>
               <button className="primary" onClick={runScreening} disabled={busy === 'screen'}>{busy === 'screen' ? 'Screening… (can take a minute)' : 'Run Screening'}</button>
-              {screen && <div style={{ marginTop: 14 }}><ScreeningResult d={screen} canDecide={false} onChanged={setScreen} /></div>}
+              {screen && <div style={{ marginTop: 14 }}><ScreeningResult d={screen} canDecide={me.roles.some((x) => ['CDD_MAKER', 'CDD_CHECKER', 'COMPLIANCE_OFFICER'].includes(x))} onChanged={setScreen} /></div>}
             </div>
           )}
 

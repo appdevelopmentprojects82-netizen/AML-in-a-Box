@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { api, download, fmt, label } from '../api';
+import { api, download, fmt, fmtDate, label } from '../api';
 import { ErrorNote, useSession } from '../App';
 
 const STATUS_TEXT: Record<string, string> = { NO_MATCH: 'No match', PENDING_REVIEW: 'Pending review', TRUE_MATCH: 'True match', FALSE_MATCH: 'False match' };
@@ -9,7 +9,7 @@ const STATUS_BADGE: Record<string, string> = { NO_MATCH: 'ACTIVE', PENDING_REVIE
 export const SCREEN_ROLES = ['CDD_MAKER', 'CDD_CHECKER', 'BUSINESS_HEAD', 'COMPLIANCE_OFFICER', 'READ_ONLY_AUDITOR'];
 
 const StatusBadge = ({ s }: { s: string }) => <span className={`badge ${STATUS_BADGE[s]}`}>{STATUS_TEXT[s] ?? s}</span>;
-const SOURCE_TEXT: Record<string, string> = { UN: 'UN Consolidated List', UAE: 'UAE Local Terrorist List', OFAC: 'US OFAC SDN List', EU: 'EU Consolidated Sanctions List', UK: 'UK HMT / OFSI Sanctions List' };
+const SOURCE_TEXT: Record<string, string> = { UN: 'UN Consolidated List', UAE: 'UAE Local Terrorist List', OFAC: 'US OFAC SDN List', EU: 'EU Consolidated Sanctions List', UK: 'UK HMT / OFSI Sanctions List', INTERNAL: 'Internal watchlist' };
 
 const SIMILARITY_NOTE = 'The percentage is a similarity score between two names. It is not the probability that the person is sanctioned. A person must be confirmed by a reviewer.';
 
@@ -42,116 +42,145 @@ export function ListStatus({ lists, jobs }: { lists: any[]; jobs?: any[] }) {
   );
 }
 
-export function ScreeningResult({ d, canDecide, onChanged }: { d: any; canDecide: boolean; onChanged: (d: any) => void }) {
-  const [reason, setReason] = useState<Record<string, string>>({});
+/** The true / false match box: shows the current decision and its history; lets the maker change it while the case is still open. */
+function DecisionBox({ current, history, canDecide, canAmend, waiting, onSubmit }: {
+  current: any; history?: any[]; canDecide: boolean; canAmend: boolean; waiting?: boolean; onSubmit: (decision: 'TRUE_MATCH' | 'FALSE_MATCH', reason: string) => Promise<void>;
+}) {
+  const [reason, setReason] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const decide = async (hitId: string, decision: 'TRUE_MATCH' | 'FALSE_MATCH') => {
+  const submit = async (decision: 'TRUE_MATCH' | 'FALSE_MATCH') => {
     setError(null);
-    const text = (reason[hitId] ?? '').trim();
-    if (text.length < 3) { setError(new Error('Write a reason for your decision (at least 3 characters).')); return; }
-    if (!window.confirm(`Record this result as a ${decision === 'TRUE_MATCH' ? 'TRUE match' : 'FALSE match'}? A decision cannot be changed afterwards.`)) return;
-    try { onChanged(await api('POST', `/firm/sanctions/hits/${hitId}/decision`, { decision, reason: text })); } catch (e) { setError(e); }
+    if (reason.trim().length < 3) { setError(new Error('Write a reason for your decision (at least 3 characters).')); return; }
+    setBusy(true);
+    try { await onSubmit(decision, reason.trim()); setReason(''); setEditing(false); } catch (e) { setError(e); } finally { setBusy(false); }
   };
-  const potential = d.hits.filter((h: any) => h.band === 'POTENTIAL');
-  const below = d.hits.filter((h: any) => h.band === 'BELOW_THRESHOLD');
+  const form = (only?: 'TRUE_MATCH' | 'FALSE_MATCH') => (
+    <div className="decide" style={{ marginTop: 8 }}>
+      <label className="f">Reason for your {only ? 'change' : 'decision'} <span className="req">*</span>
+        <textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={2000} placeholder="Why is this a true or a false match? (required)" /></label>
+      <ErrorNote error={error} />
+      <div className="row" style={{ marginTop: 8 }}>
+        {(!only || only === 'TRUE_MATCH') && <button className="danger" disabled={busy} onClick={() => submit('TRUE_MATCH')}>{only ? 'Change to true match' : 'True match'}</button>}
+        {(!only || only === 'FALSE_MATCH') && <button className="ok" disabled={busy} onClick={() => submit('FALSE_MATCH')}>{only ? 'Change to false match' : 'False match'}</button>}
+        {editing && <button disabled={busy} onClick={() => { setEditing(false); setError(null); }}>Cancel</button>}
+      </div>
+    </div>
+  );
+  if (!current) return canDecide ? form() : waiting ? <div className="muted small" style={{ marginTop: 8 }}>Waiting for a decision by someone who can run screenings.</div> : null;
+  const opposite = current.decision === 'TRUE_MATCH' ? 'FALSE_MATCH' : 'TRUE_MATCH';
+  return (
+    <>
+      <div className={`notice ${current.decision === 'TRUE_MATCH' ? 'bad' : 'ok'}`} style={{ marginTop: 8, marginBottom: 0 }}>
+        <div className="spread">
+          <span><b>{current.decision === 'TRUE_MATCH' ? 'True match' : 'False match'}</b>
+            {current.carriedForward ? ' — carried forward from an earlier decision' : ` — decided by ${current.by ?? 'system'} on ${fmt(current.at)}`}</span>
+          {canAmend && !editing && <button className="sm" onClick={() => setEditing(true)}>Change decision</button>}
+        </div>
+        <div style={{ whiteSpace: 'pre-wrap' }}>{current.reason}</div>
+        {history && history.length > 0 && (
+          <div className="small muted" style={{ marginTop: 6 }}>Earlier: {history.map((h) => `${h.decision === 'TRUE_MATCH' ? 'true' : 'false'} match by ${h.by ?? 'system'} on ${fmt(h.at)} (“${h.reason}”)`).join('; ')}</div>
+        )}
+      </div>
+      {editing && form(opposite)}
+    </>
+  );
+}
+
+const Collapse = ({ title, badge, children, open = true }: { title: string; badge?: React.ReactNode; children: React.ReactNode; open?: boolean }) => (
+  <details className="collapse" open={open}>
+    <summary><span className="sumtitle">{title}</span> {badge}</summary>
+    <div className="collapse-body">{children}</div>
+  </details>
+);
+
+export function ScreeningResult({ d, canDecide, onChanged }: { d: any; canDecide: boolean; onChanged: (d: any) => void }) {
+  const [error, setError] = useState<unknown>(null);
+  const canAmend = !!d.canAmend;
+  const decideHit = (hitId: string) => async (decision: 'TRUE_MATCH' | 'FALSE_MATCH', reason: string) => {
+    onChanged(await api('POST', `/firm/sanctions/hits/${hitId}/decision`, { decision, reason }));
+  };
   const hitCard = (h: any) => (
     <div className="item" key={h.id}>
       <div className="spread">
-        <div><b>{h.entry.primaryName}</b> <span className="muted small">{SOURCE_TEXT[h.source]} · {h.ref} · {label(h.entry.entryType)}</span></div>
-        <div><span className={`badge ${h.band === 'POTENTIAL' ? 'RETURNED' : 'DRAFT'}`}>{h.score}% similar</span></div>
+        <div><b>{h.entry.primaryName}</b> <span className="muted small">{SOURCE_TEXT[h.source] ?? h.source}{h.source === 'INTERNAL' ? (String(h.ref).startsWith('WL') ? ` · ${h.ref}` : '') : ` · ${h.ref} · ${label(h.entry.entryType)}`}</span></div>
+        <div><span className="badge RETURNED">{h.score}% similar</span></div>
       </div>
       <div className="small" style={{ marginTop: 6 }}>
-        Matched on {h.matchedKind === 'PRIMARY' ? 'the listed name' : h.matchedKind === 'ORIGINAL_SCRIPT' ? 'the name in its original script' : 'an alias'}: <b>{h.matchedName}</b>
+        Matched on {h.matchedKind === 'PRIMARY' ? 'the listed name' : h.matchedKind === 'ORIGINAL_SCRIPT' ? 'the name in its original script' : h.matchedKind === 'NAME' ? 'the name' : h.matchedKind === 'NATIONAL_ID' ? 'the national ID number' : h.matchedKind === 'PASSPORT_OR_REGISTRATION_NUMBER' ? 'the passport / registration number' : 'an alias'}: <b>{h.matchedName}</b>
         {d.birthYear && <> · Year of birth searched {d.birthYear}: <b>{h.birthYearMatch === 'MATCH' ? 'matches the list' : h.birthYearMatch === 'NO_MATCH' ? 'differs from the list' : 'not comparable'}</b></>}
       </div>
+      {h.entry.watch && (
+        <div className={`notice ${h.entry.watch.restriction === 'PROHIBITED' ? 'bad' : 'warn'}`} style={{ marginTop: 8, marginBottom: 0 }}>
+          <b>{h.entry.watch.restriction === 'PROHIBITED' ? 'PROHIBITED' : 'RESTRICTED'}</b> on the firm's internal watchlist. Reason: {h.entry.watch.reason}
+        </div>
+      )}
       <dl className="ro" style={{ marginTop: 8 }}>
-        <dt>Born</dt><dd>{h.entry.birthText.join('; ') || '—'}</dd>
+        <dt>Born</dt><dd>{h.entry.birthText.map((b: string) => (/^\d{4}-\d{2}-\d{2}$/.test(b) ? fmtDate(b) : b)).join('; ') || '—'}</dd>
         <dt>Nationality</dt><dd>{h.entry.nationalities.join('; ') || '—'}</dd>
-        <dt>Listed on</dt><dd>{h.entry.listedOn ?? '—'}{h.entry.committee ? ` (${h.entry.committee})` : ''}</dd>
+        <dt>Listed on</dt><dd>{fmtDate(h.entry.listedOn) || '—'}{h.entry.committee ? ` (${h.entry.committee})` : ''}</dd>
         <dt>All listed names</dt><dd>{h.entry.allNames.join(' · ')}</dd>
         {h.entry.comments && <><dt>Notes from the list</dt><dd style={{ maxHeight: 110, overflow: 'auto' }}>{h.entry.comments}</dd></>}
       </dl>
-      {h.decision ? (
-        <div className={`notice ${h.decision.decision === 'TRUE_MATCH' ? 'bad' : 'ok'}`} style={{ marginTop: 8, marginBottom: 0 }}>
-          <b>{h.decision.decision === 'TRUE_MATCH' ? 'True match' : 'False match'}</b>
-          {h.decision.carriedForward ? ' — carried forward from an earlier decision' : ` — decided by ${h.decision.by ?? 'system'} on ${fmt(h.decision.at)}`}
-          <div style={{ whiteSpace: 'pre-wrap' }}>{h.decision.reason}</div>
-        </div>
-      ) : canDecide ? (
-        <div style={{ marginTop: 8 }}>
-          <label className="f">Reason for your decision <span className="req">*</span>
-            <textarea value={reason[h.id] ?? ''} onChange={(e) => setReason({ ...reason, [h.id]: e.target.value })} maxLength={2000} /></label>
-          <div className="row" style={{ marginTop: 8 }}>
-            <button className="danger" onClick={() => decide(h.id, 'TRUE_MATCH')}>True match</button>
-            <button className="ok" onClick={() => decide(h.id, 'FALSE_MATCH')}>False match</button>
-          </div>
-        </div>
-      ) : h.band === 'POTENTIAL' ? <div className="muted small" style={{ marginTop: 8 }}>Waiting for a Compliance Officer decision.</div> : null}
+      <DecisionBox current={h.decision} history={h.history} canDecide={canDecide} canAmend={canAmend} waiting onSubmit={decideHit(h.id)} />
     </div>
   );
+  const listBadge = d.hits.length === 0 ? <span className="badge ACTIVE">No Match Found</span> : <span className="badge RETURNED">{d.hits.length} match{d.hits.length === 1 ? '' : 'es'}</span>;
   return (
     <div className="card">
       <div className="spread">
         <h2 style={{ margin: 0 }}>Result for “{d.subjectName}” <StatusBadge s={d.status} /></h2>
         <div className="row">
-          {d.customerNumber && <Link to={`/cdd?q=${d.customerNumber}`} className="btn">Open case {d.customerNumber}</Link>}
+          {d.customerNumber && <Link to={d.customerId ? `/cdd/${d.customerId}` : '/cdd-dashboard'} className="btn">Open case {d.customerNumber}</Link>}
           <button className="gold" onClick={() => download('GET', `/firm/sanctions/screenings/${d.id}/report.pdf`, undefined, 'screening-report.pdf').catch(setError)}>Export PDF report</button>
         </div>
       </div>
-      <p className="muted small">Screened {fmt(d.runAt)} by {d.runBy} ({label(d.trigger)}) · potential-match threshold {d.thresholdPct}%, lowest score shown {d.floorPct}%.</p>
-      <div className="notice info">{SIMILARITY_NOTE}</div>
-      <div className="small" style={{ margin: '8px 0' }}>
-        <b>Lists screened:</b> {d.listsUsed.map((l: any) => `${SOURCE_TEXT[l.source]} (list generated ${l.generatedAt ? fmt(l.generatedAt) : 'unknown'}, loaded ${fmt(l.fetchedAt)})`).join('; ')}
-      </div>
-      {d.listsMissing.length > 0 && <div className="notice warn"><b>Not screened against: {d.listsMissing.map((s: string) => SOURCE_TEXT[s]).join(', ')}</b> — that list is not loaded, so this result says nothing about it.</div>}
+      <p className="muted small">Screened {fmt(d.runAt)} by {d.runBy} ({label(d.trigger)}). Only matches of 80% or more are shown.</p>
+      {d.contextNote && <p className="small"><b>Additional information given:</b> {d.contextNote}</p>}
       <ErrorNote error={error} />
-      <h3>Potential matches ({potential.length})</h3>
-      {potential.length === 0 && <div className="muted">None at or above {d.thresholdPct}%.</div>}
-      {potential.map(hitCard)}
-      <h3>Below threshold ({below.length})</h3>
-      <p className="muted small">Shown so that nothing the search found is hidden. A reviewer may still record a decision on any of them.</p>
-      {below.length === 0 && <div className="muted">None between {d.floorPct}% and {d.thresholdPct - 1}%.</div>}
-      {below.map(hitCard)}
-      {d.adverseMedia && <AdverseMedia m={d.adverseMedia} canDecide={canDecide} onChanged={onChanged} />}
+      <Collapse title="Lists screening" badge={listBadge}>
+        <div className="small" style={{ margin: '0 0 8px' }}>
+          <b>Lists screened:</b> {d.listsUsed.map((l: any) => l.source === 'INTERNAL' ? 'Internal watchlist (current entries)' : `${SOURCE_TEXT[l.source]} (list generated ${l.generatedAt ? fmt(l.generatedAt) : 'unknown'}, loaded ${fmt(l.fetchedAt)})`).join('; ')}
+        </div>
+        {d.listsMissing.length > 0 && <div className="notice warn"><b>Not screened against: {d.listsMissing.map((s: string) => SOURCE_TEXT[s]).join(', ')}</b> — that list is not loaded, so this result says nothing about it.</div>}
+        {d.hits.length === 0 ? <div className="notice ok" style={{ marginBottom: 0 }}><b>No Match Found</b></div> : <div className="notice info">{SIMILARITY_NOTE}</div>}
+        {d.hits.map(hitCard)}
+      </Collapse>
+      {d.adverseMedia && <AdverseMedia m={d.adverseMedia} />}
     </div>
   );
 }
 
-function AdverseMedia({ m, canDecide, onChanged }: { m: any; canDecide: boolean; onChanged: (d: any) => void }) {
-  const [reason, setReason] = useState('');
-  const [error, setError] = useState<unknown>(null);
-  const decide = async (decision: 'TRUE_MATCH' | 'FALSE_MATCH') => {
-    setError(null);
-    if (reason.trim().length < 3) { setError(new Error('Write a reason for your decision (at least 3 characters).')); return; }
-    if (!window.confirm(`Record the adverse-media findings as a ${decision === 'TRUE_MATCH' ? 'TRUE' : 'FALSE'} match? A decision cannot be changed afterwards.`)) return;
-    try { onChanged(await api('POST', `/firm/sanctions/adverse-media/${m.id}/decision`, { decision, reason: reason.trim() })); } catch (e) { setError(e); }
-  };
+function AdverseMedia({ m }: { m: any }) {
   const badge = m.status === 'NOT_CONFIGURED' ? <span className="badge NOT_IMPLEMENTED">NOT PERFORMED</span> : m.status === 'FAILED' ? <span className="badge REJECTED">FAILED</span>
-    : m.status === 'CLEAR' ? <span className="badge ACTIVE">Nothing found</span> : <span className="badge RETURNED">Findings to review</span>;
+    : m.status === 'CLEAR' ? <span className="badge ACTIVE">No Match Found</span> : <span className="badge REJECTED">{m.findings.length} adverse finding{m.findings.length === 1 ? '' : 's'}</span>;
   return (
-    <>
-      <h3>Public-domain adverse media {badge}</h3>
-      <p className="muted small">Web search for financial crime, money laundering, fraud, corruption, sanctions and similar news. {m.model ? `Searched ${fmt(m.runAt)} by ${m.model}.` : ''} The results are leads to be read by a person, not proof.</p>
+    <Collapse title="Public-domain adverse media screening" badge={badge}>
+      <p className="muted small" style={{ marginTop: 0 }}>Search of global and regional news, investigative and legal sites, Iran-watch sources, customs data and vessel sites for financial crime, money laundering, fraud, corruption, sanctions and similar matters. {m.model ? `Searched ${fmt(m.runAt)} by ${m.model}.` : ''} Only articles the AI judged to be about this person are listed, so there is no true or false match to record. They are leads to be read by a person, not proof.</p>
       {m.status === 'NOT_CONFIGURED' && <div className="notice warn">{m.summary}</div>}
       {m.status === 'FAILED' && <div className="notice bad">{m.summary}</div>}
-      {m.status === 'CLEAR' && <div className="notice ok">{m.summary}</div>}
-      {m.findings.map((f: any, i: number) => (
-        <div className="item" key={i}>
-          <b>{f.headline}</b> {f.topic && <span className="chip hit">{f.topic}</span>}
-          <div className="small muted">{f.source}{f.date ? ` · ${f.date}` : ''} · <a href={f.url} target="_blank" rel="noreferrer noopener">{f.url}</a></div>
-          {f.excerpt && <div className="small" style={{ marginTop: 4 }}>{f.excerpt}</div>}
-        </div>
-      ))}
-      <ErrorNote error={error} />
-      {m.status === 'POTENTIAL_ADVERSE' && (m.decision ? (
-        <div className={`notice ${m.decision.decision === 'TRUE_MATCH' ? 'bad' : 'ok'}`}><b>{m.decision.decision === 'TRUE_MATCH' ? 'True match' : 'False match'}</b> — decided by {m.decision.by} on {fmt(m.decision.at)}<div style={{ whiteSpace: 'pre-wrap' }}>{m.decision.reason}</div></div>
-      ) : canDecide ? (
-        <div className="stack">
-          <label className="f">Reason for your decision <span className="req">*</span><textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={2000} /></label>
-          <div className="row"><button className="danger" onClick={() => decide('TRUE_MATCH')}>True match</button><button className="ok" onClick={() => decide('FALSE_MATCH')}>False match</button></div>
-        </div>
-      ) : <div className="muted small">Waiting for a Compliance Officer decision.</div>)}
-    </>
+      {m.status === 'CLEAR' && <div className="notice ok" style={{ marginBottom: 0 }}><b>No Match Found</b></div>}
+      {m.findings.length > 0 && (
+        <table className="adverse">
+          <thead><tr><th style={{ width: '22%' }}>Matched name</th><th style={{ width: '18%' }}>Category</th><th>Date and summary</th></tr></thead>
+          <tbody>
+            {m.findings.map((f: any, i: number) => (
+              <tr key={i}>
+                <td><b>{f.matchedName || m.subjectName || '—'}</b></td>
+                <td><span className="chip hit">{f.category || f.topic || 'Other'}</span></td>
+                <td>
+                  <div className="small muted">{f.date ? fmtDate(f.date) : 'Date not stated'}</div>
+                  <div><b>{f.headline}</b></div>
+                  {f.excerpt && <div className="small" style={{ marginTop: 2 }}>{f.excerpt}</div>}
+                  <div className="small muted">{f.source ? `${f.source} · ` : ''}<a href={f.url} target="_blank" rel="noreferrer noopener">Open the article ↗</a></div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Collapse>
   );
 }
 
@@ -161,7 +190,7 @@ export function SanctionsPage() {
   const nav = useNavigate();
   const enabled = !!modules.find((m) => m.id === 'M02')?.enabled;
   const [st, setSt] = useState<any>(null);
-  const [form, setForm] = useState({ name: '', subjectType: 'INDIVIDUAL', birthYear: '' });
+  const [form, setForm] = useState({ name: '', subjectType: 'INDIVIDUAL', birthYear: '', additionalInfo: '' });
   const [result, setResult] = useState<any>(null);
   const [list, setList] = useState<any>({ total: 0, items: [] });
   const [filter, setFilter] = useState({ status: '', q: '' });
@@ -188,7 +217,7 @@ export function SanctionsPage() {
     e.preventDefault();
     setError(null); setBusy(true); setResult(null);
     try {
-      setResult(await api('POST', '/firm/sanctions/screen', { name: form.name, subjectType: form.subjectType, ...(form.birthYear ? { birthYear: Number(form.birthYear) } : {}) }));
+      setResult(await api('POST', '/firm/sanctions/screen', { name: form.name, subjectType: form.subjectType, additionalInfo: form.additionalInfo, ...(form.birthYear ? { birthYear: Number(form.birthYear) } : {}) }));
       await load();
     } catch (err) { setError(err); } finally { setBusy(false); }
   };
@@ -212,6 +241,9 @@ export function SanctionsPage() {
             <label className="f">Year of birth <span className="help">Optional. Only used to help you compare.</span>
               <input type="number" min={1900} max={new Date().getFullYear()} value={form.birthYear} onChange={(e) => setForm({ ...form, birthYear: e.target.value })} /></label>
           </div>
+          <label className="f" style={{ marginTop: 12 }}>Additional information about this name
+            <span className="help">Optional, but it helps the public-domain search find the right person. For example: “Son of the former Prime Minister of Pakistan, Mian Nawaz Sharif”, or “Director of ABC Trading, Dubai”.</span>
+            <textarea value={form.additionalInfo} onChange={(e) => setForm({ ...form, additionalInfo: e.target.value })} maxLength={1000} rows={3} /></label>
           <div className="row" style={{ marginTop: 12 }}><button className="primary" disabled={busy}>{busy ? 'Screening… (adverse media can take a minute)' : 'Run screening'}</button></div>
           <p className="muted small" style={{ marginBottom: 0 }}>Searches are recorded with the date, time, list versions and who ran them. {SIMILARITY_NOTE}</p>
         </form>

@@ -204,7 +204,7 @@ test('S02 Manual screening: exact, alias, partial and below-threshold results; l
   assert.equal(r.body.hits[0].birthYearMatch, 'MATCH');
   assert.equal(r.body.hits[0].entry.primaryName, 'ZALTORIN VEXMARR QUELLOS');
   hitId = r.body.hits[0].id;
-  assert.deepEqual(r.body.listsUsed.map((l: any) => l.source), ['UN']);
+  assert.deepEqual(r.body.listsUsed.map((l: any) => l.source), ['UN', 'INTERNAL'], 'the firm\'s own watchlist is always searched as well');
   assert.deepEqual(r.body.listsMissing, ['UAE', 'OFAC', 'EU', 'UK'], 'a result never silently covers a list that was not loaded');
   assert.ok(r.body.listsUsed[0].fetchedAt && r.body.listsUsed[0].versionId);
 
@@ -227,7 +227,7 @@ test('S02 Manual screening: exact, alias, partial and below-threshold results; l
 
 test('S03 Threshold and lowest score are per firm; below-threshold results stay visible; Master configures, firms cannot', async () => {
   const base = `/master/organizations/${orgA}/screening-settings`;
-  assert.deepEqual([(await master.get(base)).body.thresholdPct, (await master.get(base)).body.floorPct], [85, 60]);
+  assert.deepEqual([(await master.get(base)).body.thresholdPct, (await master.get(base)).body.floorPct], [80, 80], 'the default is 80%: only matches of 80% or more are kept');
   assert.equal((await master.req('PUT', base, { thresholdPct: 70, floorPct: 80 })).status, 400);
   assert.equal((await master.req('PUT', base, { thresholdPct: 120, floorPct: 60 })).status, 400);
   assert.equal((await officer.client.req('PUT', base, { thresholdPct: 90, floorPct: 60 })).status, 403);
@@ -238,14 +238,15 @@ test('S03 Threshold and lowest score are per firm; below-threshold results stay 
   assert.equal(h.band, 'BELOW_THRESHOLD', 'below the firm threshold, but still listed');
   assert.equal(strict.body.status, 'NO_MATCH');
   assert.equal(strict.body.thresholdPct, 100);
-  assert.equal((await master.req('PUT', base, { thresholdPct: 85, floorPct: 60 })).status, 200);
+  assert.equal((await master.req('PUT', base, { thresholdPct: 80, floorPct: 80 })).status, 200);
   assert.equal(all(app.db, "SELECT 1 FROM audit_events WHERE action = 'SCREENING_SETTINGS_CHANGED'").length, 2);
   const b = await officerB.client.post('/firm/sanctions/screen', { name: 'z vexmar aldoun x' });
-  assert.equal(b.body.thresholdPct, 85, "firm B keeps its own default");
+  assert.equal(b.body.thresholdPct, 80, "firm B keeps its own default");
 });
 
-test('S04 Only the Compliance Officer decides; reason required; one decision per result; decisions are permanent', async () => {
-  for (const u of [maker, checker, auditor]) assert.equal((await u.client.post(`/firm/sanctions/hits/${hitId}/decision`, { decision: 'FALSE_MATCH', reason: 'try' })).status, 403);
+test('S04 Screening roles decide (the auditor cannot); reason required; one decision per result; decisions are permanent', async () => {
+  assert.equal((await auditor.client.post(`/firm/sanctions/hits/${hitId}/decision`, { decision: 'FALSE_MATCH', reason: 'try' })).status, 403);
+  assert.equal((await maker.client.post(`/firm/sanctions/hits/${hitId}/decision`, { decision: 'FALSE_MATCH', reason: '' })).status, 400, 'a maker needs a reason too');
   assert.equal((await officer.client.post(`/firm/sanctions/hits/${hitId}/decision`, { decision: 'FALSE_MATCH', reason: '' })).status, 400);
   assert.equal((await officer.client.post(`/firm/sanctions/hits/${hitId}/decision`, { decision: 'MAYBE', reason: 'unclear' })).status, 400);
   assert.equal((await officerB.client.post(`/firm/sanctions/hits/${hitId}/decision`, { decision: 'FALSE_MATCH', reason: 'other firm' })).status, 404);
@@ -363,7 +364,7 @@ test('S09 Reports show the real screening result; CDD reports without M02 still 
   await mk(orgB, true);
   const rep = await officer.client.get('/firm/reports/customers');
   const row = rep.body.rows.find((x: any) => x.customerNumber === caseA.number);
-  assert.match(row.screening, /^Pending review \(screened \d{4}-\d{2}-\d{2}; lists not available: OFAC, EU, UK\)$/, 'UN and UAE were loaded by the scheduler test before this; the other three were not');
+  assert.match(row.screening, /^Pending review \(screened \d{2}-[A-Z][a-z]{2}-\d{4}; lists not available: OFAC, EU, UK\)$/, 'UN and UAE were loaded by the scheduler test before this; the other three were not');
   assert.equal(rep.body.screening.enabled, true);
   const draftRow = rep.body.rows.find((x: any) => x.status === 'DRAFT');
   assert.equal(draftRow.screening, 'Not screened');
@@ -415,7 +416,7 @@ test('S10 UAE Local Terrorist List: found through the official page, stored once
   assert.equal(uae.score, 100);
   assert.equal(uae.birthYearMatch, 'MATCH');
   assert.deepEqual(latin.body.listsMissing, ['OFAC', 'EU', 'UK'], 'UN and UAE were covered; the other lists were not loaded in this test and the result says so');
-  assert.deepEqual(latin.body.listsUsed.map((l: any) => l.source).sort(), ['UAE', 'UN']);
+  assert.deepEqual(latin.body.listsUsed.map((l: any) => l.source).sort(), ['INTERNAL', 'UAE', 'UN']);
   const arabic = await officer.client.post('/firm/sanctions/screen', { name: 'خروان زلتق بحريم' });
   assert.equal(arabic.body.hits[0].source, 'UAE');
   assert.equal(arabic.body.hits[0].score, 100);

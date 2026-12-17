@@ -4,9 +4,12 @@ import { ErrorNote } from '../App';
 import { AuditTable, UsersPanel } from '../components/UsersPanel';
 
 export function FirmUsers() {
+  const [allow, setAllow] = useState<{ maxUsers: number | null; used: number } | null>(null);
+  useEffect(() => { api('GET', '/firm/admin/user-allowance').then(setAllow).catch(() => {}); }, []);
   return (
     <>
       <div className="head"><div><h1>Users and roles</h1><div className="muted">Delegated administration for your firm. You cannot change your own roles.</div></div></div>
+      {allow && <div className={`notice ${allow.maxUsers !== null && allow.used >= allow.maxUsers ? 'warn' : 'info'}`}>{allow.maxUsers === null ? `${allow.used} active users. No limit has been set for your firm.` : `${allow.used} of ${allow.maxUsers} allowed users are in use.${allow.used >= allow.maxUsers ? ' You cannot create more users until the vendor raises the limit or you disable someone.' : ''}`}</div>}
       <UsersPanel basePath="/firm/admin/users" />
     </>
   );

@@ -5,7 +5,7 @@ import { audit, auditDto } from './audit.ts';
 import { HttpError, bad, currentUser, int, notFound, oneOf, str } from './http.ts';
 import type { AuthUser, Deps } from './http.ts';
 import { modulesForOrg } from './modules.ts';
-import { createOrgUser, listOrgUsers, resetOrgUserPassword, updateOrgUser } from './users.routes.ts';
+import { createOrgUser, listOrgUsers, resetOrgUserPassword, updateOrgUser, userAllowance } from './users.routes.ts';
 
 // Recorded labels only. No sector- or jurisdiction-specific rule is attached to any of them (NOT VERIFIED legal content).
 export const SECTORS = ['REAL_ESTATE', 'PRECIOUS_METALS_STONES', 'CORPORATE_SERVICE_PROVIDER', 'LEGAL', 'ACCOUNTING_AUDIT', 'OTHER'] as const;
@@ -55,16 +55,25 @@ export function createOrganization(db: Db, actor: AuthUser, body: any): string {
   const jurisdiction = oneOf(body?.jurisdiction, JURISDICTIONS, 'jurisdiction');
   const id = newId();
   const t = now();
-  run(db, 'INSERT INTO organizations (id, name, sector, jurisdiction, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-    id, name, sector, jurisdiction, t, t);
+  const maxUsers = parseMaxUsers(body?.maxUsers);
+  run(db, 'INSERT INTO organizations (id, name, sector, jurisdiction, created_at, updated_at, max_users) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    id, name, sector, jurisdiction, t, t, maxUsers);
   audit(db, { orgId: id, actor, category: 'CONFIG', action: 'ORGANIZATION_CREATED', objectType: 'ORGANIZATION', objectId: id,
-    details: { name, sector, jurisdiction } });
+    details: { name, sector, jurisdiction, maxUsers } });
   return id;
+}
+
+/** The number of users a firm's admin may create. Empty or null = no limit. */
+export function parseMaxUsers(v: unknown): number | null {
+  if (v === undefined || v === null || v === '') return null;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1 || n > 10000) throw bad('The number of users must be a whole number from 1 to 10000');
+  return n;
 }
 
 const orgDto = (o: any) => ({
   id: o.id, name: o.name, sector: o.sector, jurisdiction: o.jurisdiction, status: o.status,
-  isSynthetic: !!o.is_synthetic, createdAt: o.created_at,
+  isSynthetic: !!o.is_synthetic, createdAt: o.created_at, maxUsers: (o.max_users ?? null) as number | null,
 });
 
 export function masterRoutes(deps: Deps): Router {
@@ -89,7 +98,14 @@ export function masterRoutes(deps: Deps): Router {
       saveRoute(db, actor, orgId, [{ roles: [...APPROVER_ROLES] }]);
       return orgId;
     });
-    res.status(201).json(orgDto(org(id)));
+    // Optionally create the organization's admin in the same step; the temporary password is returned once.
+    let admin: { id: string; email: string; temporaryPassword: string } | null = null;
+    if (typeof req.body?.adminEmail === 'string' && req.body.adminEmail.trim()) {
+      const email = req.body.adminEmail.trim().toLowerCase();
+      const created = createOrgUser(db, actor, id, { email, displayName: req.body.adminName || email, roles: ['FIRM_ADMIN'] });
+      admin = { id: created.id, email, temporaryPassword: created.temporaryPassword };
+    }
+    res.status(201).json({ ...orgDto(org(id)), admin });
   });
 
   // Configuration only: this response never contains CDD records, answers or documents.
@@ -100,6 +116,7 @@ export function masterRoutes(deps: Deps): Router {
       modules: modulesForOrg(db, o.id),
       approvalRoute: activeRoute(db, o.id),
       users: listOrgUsers(db, o.id),
+      userAllowance: userAllowance(db, o.id),
     });
   });
 
@@ -112,11 +129,13 @@ export function masterRoutes(deps: Deps): Router {
       jurisdiction: req.body?.jurisdiction !== undefined ? oneOf(req.body.jurisdiction, JURISDICTIONS, 'jurisdiction') : o.jurisdiction,
       status: req.body?.status !== undefined ? oneOf(req.body.status, ['ACTIVE', 'DISABLED'] as const, 'status') : o.status,
     };
+    const maxUsers = req.body?.maxUsers !== undefined ? parseMaxUsers(req.body.maxUsers) : (o.max_users ?? null);
+    if (maxUsers !== null && maxUsers < userAllowance(db, o.id).used) throw bad(`The firm already has ${userAllowance(db, o.id).used} active users. Disable some users first, or set the limit to at least that number.`);
     tx(db, () => {
-      run(db, 'UPDATE organizations SET name = ?, sector = ?, jurisdiction = ?, status = ?, updated_at = ? WHERE id = ?',
-        next.name, next.sector, next.jurisdiction, next.status, now(), o.id);
+      run(db, 'UPDATE organizations SET name = ?, sector = ?, jurisdiction = ?, status = ?, max_users = ?, updated_at = ? WHERE id = ?',
+        next.name, next.sector, next.jurisdiction, next.status, maxUsers, now(), o.id);
       audit(db, { orgId: o.id, actor, category: 'CONFIG', action: 'ORGANIZATION_UPDATED', objectType: 'ORGANIZATION', objectId: o.id,
-        details: { previous: { name: o.name, sector: o.sector, jurisdiction: o.jurisdiction, status: o.status }, next } });
+        details: { previous: { name: o.name, sector: o.sector, jurisdiction: o.jurisdiction, status: o.status, maxUsers: o.max_users ?? null }, next: { ...next, maxUsers } } });
     });
     res.json(orgDto(org(o.id)));
   });
