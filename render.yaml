@@ -5,7 +5,8 @@ services:
     name: aml-in-a-box
     runtime: docker
     plan: free
-    healthCheckPath: /
+    # No healthCheckPath on purpose: on the free instance the first download and parsing of the large sanctions lists keeps the
+    # app busy for a minute or more, and a failed health check made Render kill and restart it in a loop.
     envVars:
       - key: AI_PROVIDER
         value: gemini
