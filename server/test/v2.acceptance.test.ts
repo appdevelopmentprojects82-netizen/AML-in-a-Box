@@ -329,6 +329,12 @@ test('V10 360 Database: search by name, passport, national ID (with or without d
   assert.equal(prof.body.identity.data.PASSPORT_NUMBER, 'P7654321');
   assert.equal(prof.body.documents.length, 1);
   assert.equal(prof.body.documents[0].docType, 'passport');
+  // Documents come grouped by category, newest first; the archive is no longer part of the profile.
+  assert.equal(prof.body.documentGroups.length, 1);
+  assert.equal(prof.body.documentGroups[0].label, 'Identity Documents');
+  assert.equal(prof.body.documentGroups[0].documents[0].typeLabel, 'Passport');
+  assert.equal(prof.body.documentGroups[0].documents[0].available, true);
+  assert.equal('archive' in prof.body, false);
   assert.equal((await maker2.client.get(`/firm/db360/customers/${ben.id}`)).status, 404);
   assert.equal((await officerB.client.get(`/firm/db360/customers/${ben.id}`)).status, 404);
   const log = JSON.stringify(all(app.db, "SELECT details FROM audit_events WHERE action = 'DB360_SEARCH'"));

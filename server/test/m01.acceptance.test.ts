@@ -497,7 +497,7 @@ test('T20 Independent launch: everything above ran with only M01 enabled (the ot
   const c = app.client();
   await c.login(checker.email, checker.password);
   const mods = (await c.get('/modules')).body;
-  assert.equal(mods.length, 16);
+  assert.equal(mods.length, 12);
   assert.deepEqual(mods.filter((m: any) => m.status === 'IMPLEMENTED').map((m: any) => m.id), ['M01', 'M02', 'M03', 'M04', 'M07', 'M09', 'M10', 'M13', 'M15', 'M16']);
   assert.deepEqual(mods.filter((m: any) => m.enabled).map((m: any) => m.id), ['M01']);
 });

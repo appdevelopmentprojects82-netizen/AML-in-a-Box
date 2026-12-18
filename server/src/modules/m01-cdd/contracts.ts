@@ -414,6 +414,7 @@ export function listCustomerDocumentsV1(db: Db, store: DocumentStore, orgId: str
   return rows.map((d) => ({
     id: d.id as string, categoryId: d.category_id as string, docType: (d.doc_type ?? null) as string | null, fileName: d.original_name as string, mimeType: d.mime_type as string,
     sizeBytes: d.size_bytes as number, uploadedAt: d.uploaded_at as string, sha256: d.sha256 as string,
+    available: store.isAvailable(d.storage_key, d.size_bytes),
     read: () => (store.isAvailable(d.storage_key, d.size_bytes) ? store.readAll(d.storage_key) : null),
   }));
 }

@@ -8,7 +8,6 @@ import { TemplateBuilder } from './pages/TemplateBuilder';
 import { CddDashboard, CddQueue, CddTasks } from './pages/CddList';
 import { CddDetail } from './pages/CddDetail';
 import { FirmAudit, FirmUsers } from './pages/FirmAdmin';
-import { ArchivePage } from './pages/Archive';
 import { ReportsPage } from './pages/Reports';
 import { AssessmentPage, RiskPage } from './pages/Risk';
 import { MasterSanctionsPage, SanctionsPage, ScreeningPage } from './pages/Sanctions';
@@ -88,15 +87,15 @@ function ChangePassword({ forced }: { forced?: boolean }) {
   };
   return (
     <div className="card" style={{ maxWidth: 460 }}>
-      <h2>{forced ? 'Choose a new password to continue' : 'Change password'}</h2>
+      <h2>{forced ? 'Choose a new password to continue' : 'Update password'}</h2>
       {forced && <div className="notice info">You signed in with a temporary password. It must be replaced before you can use the system.</div>}
-      {done && <div className="notice ok">Password changed.</div>}
+      {done && <div className="notice ok">Password updated.</div>}
       <ErrorNote error={error} />
       <form onSubmit={submit}>
         <label className="f">Current password<input type="password" value={cur} onChange={(e) => setCur(e.target.value)} autoComplete="current-password" required /></label>
         <label className="f" style={{ marginTop: 10 }}>New password <span className="help">At least 12 characters.</span>
           <input type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" minLength={12} required /></label>
-        <button className="primary" style={{ marginTop: 14 }}>Change password</button>
+        <button className="primary" style={{ marginTop: 14 }}>Update password</button>
       </form>
     </div>
   );
@@ -152,8 +151,44 @@ function Notifications() {
   );
 }
 
-function Shell({ children }: { children: ReactNode }) {
+const ACCESS: Record<string, string> = {
+  CDD_MAKER: 'Maker', CDD_CHECKER: 'Checker', FIRM_ADMIN: 'Admin', BUSINESS_HEAD: 'Business Head',
+  COMPLIANCE_OFFICER: 'Compliance Officer', READ_ONLY_AUDITOR: 'Auditor', MASTER_CONFIGURER: 'Master Admin',
+};
+const cleanName = (n: string) => n.replace(/\s*\(demo\)\s*/gi, '').trim();
+const accessOf = (me: Me) => (me.isMaster ? 'Master Admin' : me.roles.map((r) => ACCESS[r] ?? r.replace(/_/g, ' ').toLowerCase()).join(', '));
+const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('');
+
+/** Round avatar in the top bar; opens the profile with update password and sign out. */
+function ProfileMenu() {
   const { me, logout } = useSession();
+  const [open, setOpen] = useState(false);
+  const nav = useNavigate();
+  const name = cleanName(me.displayName);
+  return (
+    <div className="profile">
+      <button className="avatar" onClick={() => setOpen(!open)} aria-label="Profile" aria-expanded={open}>{initials(name)}</button>
+      {open && (
+        <>
+          <div className="profile-shade" onClick={() => setOpen(false)} />
+          <div className="profile-pop" role="menu">
+            <div className="profile-head"><span className="avatar big">{initials(name)}</span><div><b>{name}</b><div className="muted small">{me.email}</div></div></div>
+            <div className="profile-rows">
+              <div><span className="muted small">Name</span><b>{name}</b></div>
+              <div><span className="muted small">E-mail</span><b>{me.email}</b></div>
+              <div><span className="muted small">Access</span><b>{accessOf(me)}</b></div>
+            </div>
+            <button onClick={() => { setOpen(false); nav('/account'); }}>Update password</button>
+            <button onClick={() => { setOpen(false); logout(); }}>Sign out</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Shell({ children }: { children: ReactNode }) {
+  const { me } = useSession();
   const { pathname } = useLocation();
   const home = pathname === '/home';
   return (
@@ -163,9 +198,8 @@ function Shell({ children }: { children: ReactNode }) {
         {!home && <NavLink to="/home">⌂ All modules</NavLink>}
         <span className="spacer" />
         {!me.isMaster && <Notifications />}
-        <span className="who">{me.displayName}<br /><span className="muted small">{me.roles.map((r) => r.replace(/_/g, ' ').toLowerCase()).join(', ')}</span></span>
-        <NavLink to="/account">Password</NavLink>
-        <button onClick={logout}>Sign out</button>
+        <span className="who">{cleanName(me.displayName)}<br /><span className="muted small">{accessOf(me)}</span></span>
+        <ProfileMenu />
       </header>
       <div className="main">
         <div className="banner">Prototype for testing with <b>synthetic data only</b>. Not legally reviewed, not production-ready. AI features need an API key on the server; country ratings come from the Basel AML Index (Basic edition) once its file is loaded.</div>
@@ -225,7 +259,6 @@ export function App() {
               <Route path="/cdd-dashboard" element={<CddDashboard />} />
               <Route path="/cdd-tasks" element={<CddTasks />} />
               <Route path="/cdd/:id" element={<CddDetail />} />
-              <Route path="/archive" element={<ArchivePage />} />
               <Route path="/reports" element={<ReportsPage />} />
               <Route path="/risk" element={<RiskPage />} />
               <Route path="/risk/assessments/:id" element={<AssessmentPage />} />

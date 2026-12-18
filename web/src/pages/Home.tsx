@@ -48,7 +48,6 @@ export function Home() {
     live('M07', 'goAML SAR / STR', 'Fillable report filled from the customer record, exported to Word with the customer folder.', '/sar', ['COMPLIANCE_OFFICER', 'READ_ONLY_AUDITOR']),
     live('M16', 'Document Reader', 'Upload documents, read the details into editable fields and make a PDF.', '/doc-reader', ALL_FIRM),
     live('M09', 'Policies & Procedures', 'The firm\'s policy library by category, newest version first.', '/policies', [...ALL_FIRM, 'FIRM_ADMIN']),
-    live('M10', 'Document Archive', 'Approved and rejected records, kept indefinitely and encrypted.', '/archive', ['CDD_MAKER', 'CDD_CHECKER', 'BUSINESS_HEAD', 'COMPLIANCE_OFFICER', 'READ_ONLY_AUDITOR']),
     live('M13', 'Reports', 'Customer reports by date, with Excel and PDF, and a full file per customer.', '/reports', ALL_FIRM),
   ];
   const admin: Tile[] = [];

@@ -20,12 +20,12 @@ if (one(db, 'SELECT 1 AS x FROM organizations WHERE name = ?', ORG_NAME)) {
   console.log(`"${ORG_NAME}" already exists; nothing changed. Use "npm run reset-demo" to start again.`);
 } else {
   const accounts: [string, string, string, string[]][] = [
-    ['Firm Admin', 'admin@test.com', 'Aisha Admin (demo)', ['FIRM_ADMIN']],
-    ['CDD Maker', 'maker@test.com', 'Malik Maker (demo)', ['CDD_MAKER']],
-    ['CDD Checker', 'checker@test.com', 'Chandra Checker (demo)', ['CDD_CHECKER']],
-    ['Business Head', 'businesshead@test.com', 'Bilal Business Head (demo)', ['BUSINESS_HEAD']],
-    ['Compliance Officer', 'officer@test.com', 'Omar Officer (demo)', ['COMPLIANCE_OFFICER']],
-    ['Read-only Auditor', 'auditor@test.com', 'Anya Auditor (demo)', ['READ_ONLY_AUDITOR']],
+    ['Firm Admin', 'admin@test.com', 'Aisha Admin', ['FIRM_ADMIN']],
+    ['CDD Maker', 'maker@test.com', 'Malik Maker', ['CDD_MAKER']],
+    ['CDD Checker', 'checker@test.com', 'Chandra Checker', ['CDD_CHECKER']],
+    ['Business Head', 'businesshead@test.com', 'Bilal Business Head', ['BUSINESS_HEAD']],
+    ['Compliance Officer', 'officer@test.com', 'Omar Officer', ['COMPLIANCE_OFFICER']],
+    ['Read-only Auditor', 'auditor@test.com', 'Anya Auditor', ['READ_ONLY_AUDITOR']],
   ];
   const credentials: [string, string, string][] = [];
   tx(db, () => {

@@ -51,10 +51,16 @@ export function Db360Page() {
                   <tbody>{idn.parties.map((p: any, i: number) => <tr key={i}><td>{p.name}</td><td>{label(p.role)}</td><td>{p.percent ?? '—'}</td><td>{p.nationality ? countryName(p.nationality) : '—'}</td><td>{p.residence ? countryName(p.residence) : '—'}</td></tr>)}</tbody></table></div>
             )}
             <div className="card"><h2>Documents ({profile.documents.length})</h2>
-              <table><thead><tr><th>File</th><th>Category</th><th>Uploaded</th><th /></tr></thead>
-                <tbody>{profile.documents.map((d: any) => <tr key={d.id}><td>{d.fileName}</td><td>{label(d.categoryId)}{d.docType ? ` · ${label(d.docType)}` : ''}</td><td className="small">{fmt(d.uploadedAt)}</td>
-                  <td className="right">{d.available && <a className="btn" href={`/api/v1/firm/cdd/${idn.customerId}/documents/${d.id}/content`} target="_blank" rel="noreferrer">Open</a>}</td></tr>)}
-                  {profile.documents.length === 0 && <tr><td colSpan={4} className="muted">None.</td></tr>}</tbody></table></div>
+              {profile.documentGroups.length === 0 && <div className="muted">No documents.</div>}
+              {profile.documentGroups.map((g: any) => (
+                <div key={g.categoryId} style={{ marginTop: 10 }}>
+                  <h3 style={{ margin: '0 0 4px' }}>{g.label} <span className="muted small">({g.documents.length})</span></h3>
+                  <table><thead><tr><th>File</th><th>Type</th><th>Uploaded</th><th /></tr></thead>
+                    <tbody>{g.documents.map((d: any) => <tr key={d.id}><td>{d.fileName}</td><td className="small">{d.typeLabel ?? (d.docType ? label(d.docType) : '—')}</td><td className="small">{fmt(d.uploadedAt)}</td>
+                      <td className="right">{d.available && <a className="btn" href={`/api/v1/firm/cdd/${idn.customerId}/documents/${d.id}/content`} target="_blank" rel="noreferrer">Open</a>}</td></tr>)}</tbody></table>
+                </div>
+              ))}
+            </div>
           </div>
           <div>
             <div className="card"><h2>Risk and screening</h2>
@@ -63,7 +69,6 @@ export function Db360Page() {
                 <dt>Sanctions screening</dt><dd>{profile.screening ? <>{SCREEN_TEXT[profile.screening.status] ?? profile.screening.status} <Link to={`/screening/results/${profile.screening.screeningId}`}>open</Link></> : <span className="muted">Not screened</span>}</dd>
                 <dt>Adverse media</dt><dd>{profile.adverseMedia ? label(profile.adverseMedia) : <span className="muted">Not searched</span>}</dd>
               </dl></div>
-            {profile.archive && <div className="card"><h2>Archive</h2>{profile.archive.length === 0 ? <div className="muted">Nothing archived yet.</div> : <ul>{profile.archive.map((a: any, i: number) => <li key={i}>{a.label ?? a.fileName ?? 'Archived item'} <span className="muted small">{a.archivedAt ? fmt(a.archivedAt) : ''}</span></li>)}</ul>}</div>}
             {profile.sarReports && <div className="card"><h2>SAR / STR reports</h2>{profile.sarReports.length === 0 ? <div className="muted">None.</div> : profile.sarReports.map((s: any) => <div key={s.id}><Link to={`/sar/${s.id}`}>{s.reference}</Link> <span className="muted small">{s.type} · {label(s.status)} · {fmt(s.updatedAt)}</span></div>)}</div>}
           </div>
         </div>

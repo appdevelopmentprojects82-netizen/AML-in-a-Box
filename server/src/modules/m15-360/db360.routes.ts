@@ -11,7 +11,7 @@ import type { CddIdentityV1 } from '../m01-cdd/contracts.ts';
 import { latestRiskRatingsV1 } from '../m03-risk/assessments.ts';
 import { latestScreeningStatusV1 } from '../m02-sanctions/screening.ts';
 import { allAdverseOutcomes } from '../m02-sanctions/adverse-media.ts';
-import { archivedItemsForCustomerV1 } from '../m10-archive/archive.ts';
+import { DOC_CATEGORIES } from '../m01-cdd/documents.ts';
 
 /**
  * M15 360 Database: one place to find a customer and see everything the system holds about them. It reads other modules only
@@ -94,14 +94,22 @@ export function db360Routes(deps: Deps): Router {
     const risk = latestRiskRatingsV1(db, orgId).get(customerId) ?? null;
     const screening = latestScreeningStatusV1(db, orgId).get(customerId) ?? null;
     const adverse = allAdverseOutcomes(db, orgId).get(customerId) ?? null;
-    const archive = isEntitled(db, orgId, 'M10') ? archivedItemsForCustomerV1(db, orgId, customerId) : null;
     const sar = isEntitled(db, orgId, 'M07') && currentUser(res).roles.some((x) => ['COMPLIANCE_OFFICER', 'READ_ONLY_AUDITOR'].includes(x))
       ? all(db, 'SELECT id, reference, report_type, status, updated_at FROM sar_reports WHERE org_id = ? AND customer_id = ? ORDER BY updated_at DESC', orgId, customerId).map((s) => ({ id: s.id, reference: s.reference, type: s.report_type, status: s.status, updatedAt: s.updated_at }))
       : null;
     const documents = listCustomerDocumentsV1(db, store, orgId, customerId).map(({ read, ...d }) => d);
+    const typeLabel = (cat: string, type: string | null) => DOC_CATEGORIES.find((c) => c.id === cat)?.types.find((t) => t.id === type)?.label ?? null;
+    // Grouped by category in the firm's standard order, the most recently uploaded document first in each group.
+    const known = DOC_CATEGORIES.map((c) => c.id);
+    const groupIds = [...known.filter((id) => documents.some((d) => d.categoryId === id)), ...[...new Set(documents.map((d) => d.categoryId))].filter((id) => !known.includes(id))];
+    const documentGroups = groupIds.map((id) => ({
+      categoryId: id, label: DOC_CATEGORIES.find((c) => c.id === id)?.label ?? id.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()),
+      documents: documents.filter((d) => d.categoryId === id).sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt))
+        .map((d) => ({ ...d, typeLabel: typeLabel(d.categoryId, d.docType) })),
+    }));
     audit(db, { orgId, actor: currentUser(res), category: 'CDD', action: 'DB360_PROFILE_VIEWED', objectType: 'CDD', objectId: customerId, details: {} });
     res.json({
-      identity, case: detail, documents, archive, sarReports: sar,
+      identity, case: detail, documents, documentGroups, sarReports: sar,
       risk: risk ? { overall: risk.overall, status: risk.status, runAt: risk.runAt, assessmentId: risk.assessmentId } : null,
       screening: screening ? { status: screening.status, runAt: screening.runAt, screeningId: screening.screeningId } : null, adverseMedia: adverse,
     });
