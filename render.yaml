@@ -1,0 +1,17 @@
+# Render blueprint for a TEST deployment (synthetic data only).
+# Free instances sleep when idle and lose their data on restart/redeploy; the demo firm is re-seeded on every start.
+services:
+  - type: web
+    name: aml-in-a-box
+    runtime: docker
+    plan: free
+    healthCheckPath: /
+    envVars:
+      - key: AI_PROVIDER
+        value: gemini
+      - key: AI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: SERPER_API_KEY
+        sync: false
