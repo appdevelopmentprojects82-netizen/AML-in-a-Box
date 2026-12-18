@@ -117,6 +117,32 @@ const ARTS: Record<string, () => ReactNode> = {
       <path d="M62 150l36-30 30 14 34-44 40 26" {...gold} />
     </Frame>
   ),
+  // Alerts and investigations: radar with a flagged point
+  M06: () => (
+    <Frame id="M06" from="#3a0d1c" to="#a02a45" glow="#ff9db3">
+      <circle cx="132" cy="140" r="60" {...ln} /><circle cx="132" cy="140" r="38" {...sf} /><circle cx="132" cy="140" r="16" {...sf} />
+      <path d="M132 140L176 104" {...gold} /><circle cx="168" cy="112" r="7" fill="#e3c37e" />
+      <path d="M62 140h140M132 70v140" {...sf} />
+      <path d="M88 232h88M104 246h56" {...soft} />
+    </Frame>
+  ),
+  // Training: a mortar-board over an open book
+  M11: () => (
+    <Frame id="M11" from="#0b3b32" to="#1f8f78" glow="#8ff0d3">
+      <path d="M132 76l78 34-78 34-78-34z" fill="rgba(255,255,255,.1)" {...ln} /><path d="M86 130v34c0 14 20 26 46 26s46-12 46-26v-34" {...ln} />
+      <path d="M210 110v44" {...gold} /><circle cx="210" cy="158" r="5" fill="#e3c37e" />
+      <path d="M70 226h124M70 240h86" {...soft} />
+    </Frame>
+  ),
+  // My queue: a stack of cards with a tick
+  QUEUE: () => (
+    <Frame id="QUEUE" from="#2a1b52" to="#5f46b4" glow="#b9a5ff">
+      <rect x="66" y="64" width="130" height="38" rx="9" fill="rgba(255,255,255,.1)" {...ln} /><rect x="66" y="112" width="130" height="38" rx="9" fill="rgba(255,255,255,.1)" {...ln} /><rect x="66" y="160" width="130" height="38" rx="9" fill="rgba(255,255,255,.1)" {...ln} />
+      <path d="M82 83h52M82 131h38M82 179h60" {...sf} strokeWidth={3} />
+      <circle cx="176" cy="83" r="9" fill="#e3c37e" /><path d="M171 83l4 4 7-8" fill="none" stroke="#3b2a08" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M66 224h130" {...gold} />
+    </Frame>
+  ),
   // Master tiles
   ORG: () => (
     <Frame id="ORG" from="#14233b" to="#35507d" glow="#8db4f2">
@@ -144,7 +170,7 @@ const ARTS: Record<string, () => ReactNode> = {
 };
 
 export const ARTS_BY_MODULE: Record<string, string> = {
-  M01: 'M01', M02: 'M02', M03: 'M03', M04: 'M04', M15: 'M15', M07: 'M07', M16: 'M16', M09: 'M09', M10: 'M10', M13: 'M13',
+  M01: 'M01', M06: 'M06', M11: 'M11', QUEUE: 'QUEUE', M02: 'M02', M03: 'M03', M04: 'M04', M15: 'M15', M07: 'M07', M16: 'M16', M09: 'M09', M10: 'M10', M13: 'M13',
   'master-orgs': 'ORG', 'master-lists': 'GLB', 'master-country': 'GLB', 'master-audit': 'CFG',
 };
 export function ModuleArt({ id }: { id: string }) {

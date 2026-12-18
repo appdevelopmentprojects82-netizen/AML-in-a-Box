@@ -106,7 +106,7 @@ test('T06 Maker draft: create, save and reopen with typed values intact', async 
   assert.equal(created.status, 201);
   cddId = created.body.customer.id;
   customerNumber = created.body.customer.customerNumber;
-  assert.match(customerNumber, /^CUS-\d{4}-000001$/);
+  assert.match(customerNumber, /^\d{2}10001$/, 'two-digit year then a serial that starts at 10001');
   assert.equal(created.body.customer.status, 'DRAFT');
   const answers = { identity: { full_name: 'Synthetic Person One', income: 1234.5 }, parties: [{ _id: 'p1', name: 'Synthetic UBO', role: 'ubo' }] };
   const saved = await maker.client.req('PATCH', `/firm/cdd/${cddId}/draft`, { answers, expectedRowVersion: created.body.customer.rowVersion });
@@ -191,9 +191,19 @@ test('T11 Segregation: a maker cannot decide on their own record, even when hold
   const own = await completeDraft(both, 'Synthetic Self Approver');
   const sub = await both.client.post(`/firm/cdd/${own.customer.id}/submit`, { expectedRowVersion: own.customer.rowVersion });
   assert.equal(sub.status, 200);
+  // Working as a maker, the checker role is switched off for the session.
+  assert.equal((await both.client.post(`/firm/cdd/${own.customer.id}/approve`, { revisionId: sub.body.revision.id })).status, 403);
+  // Switching to the checker profile turns on checker rights, but the person still cannot approve their own record.
+  const sw = await both.client.post('/auth/switch-profile', { role: 'CDD_CHECKER' });
+  assert.equal(sw.status, 200);
+  assert.equal(sw.body.user.activeProfile, 'CDD_CHECKER');
+  assert.ok(!sw.body.user.roles.includes('CDD_MAKER'));
+  assert.deepEqual(sw.body.user.profiles, ['CDD_MAKER', 'CDD_CHECKER']);
   const self = await both.client.post(`/firm/cdd/${own.customer.id}/approve`, { revisionId: sub.body.revision.id });
   assert.equal(self.status, 403);
   assert.equal(self.body.error.code, 'SELF_APPROVAL_BLOCKED');
+  assert.equal((await both.client.post('/auth/switch-profile', { role: 'FIRM_ADMIN' })).status, 400, 'only profiles the person holds');
+  assert.equal((await both.client.post('/auth/switch-profile', { role: 'CDD_MAKER' })).status, 200);
   assert.ok(!(await both.client.get('/firm/cdd/tasks')).body.some((t: any) => t.id === own.customer.id));
   assert.equal((await auditor.client.post(`/firm/cdd/${cddId}/approve`, { revisionId: rev1Id })).status, 403, 'auditor is read-only');
 });
@@ -345,7 +355,7 @@ test('T18 Direct API attack: client-supplied tenant ids and roles never override
   assert.equal(forged.status, 201);
   const row = all(app.db, 'SELECT org_id FROM cdd_customers WHERE id = ?', forged.body.customer.id)[0];
   assert.equal(row.org_id, orgB);
-  assert.equal((await makerB.client.get(`/firm/cdd?orgId=${orgA}`)).body.items.every((i: any) => i.customerNumber.startsWith('CUS-')), true);
+  assert.equal((await makerB.client.get(`/firm/cdd?orgId=${orgA}`)).body.items.every((i: any) => /^\d{2}1\d{4}$/.test(i.customerNumber)), true);
   assert.equal((await makerB.client.get(`/firm/cdd?orgId=${orgA}`)).body.total, 2);
   // vendor master has no path to firm CDD content
   assert.equal((await master.get(`/firm/cdd/${cddId}`)).status, 403);
@@ -471,10 +481,11 @@ test('Workflow comments, case audit trail, document locking and PDF export', asy
   assert.equal(pdf.headers.get('content-type'), 'application/pdf');
   assert.equal(pdf.body.subarray(0, 5).toString(), '%PDF-');
   assert.ok(pdf.body.length > 1500);
-  assert.match(pdf.headers.get('content-disposition') ?? '', /CUS-\d{4}-\d{6}-revision-2\.pdf/);
+  assert.match(pdf.headers.get('content-disposition') ?? '', /\d{2}1\d{4}-revision-2\.pdf/);
   const rev1 = await maker.client.get(`/firm/cdd/${id}/export.pdf?revisionId=${sub.body.revision.id}`);
   assert.match(rev1.headers.get('content-disposition') ?? '', /revision-1\.pdf/);
   assert.ok([403, 404].includes((await makerB.client.get(`/firm/cdd/${id}/export.pdf`)).status), 'other firm cannot export (its M01 was switched off in T16)');
+  await both.client.post('/auth/switch-profile', { role: 'CDD_CHECKER' });
   assert.equal((await both.client.get(`/firm/cdd/${id}/export.pdf`)).status, 200, 'a reviewer in the same firm can');
   assert.equal(all(app.db, "SELECT 1 FROM audit_events WHERE action = 'CDD_EXPORTED_PDF' AND object_id = ?", id).length, 3);
 });
@@ -498,7 +509,7 @@ test('T20 Independent launch: everything above ran with only M01 enabled (the ot
   await c.login(checker.email, checker.password);
   const mods = (await c.get('/modules')).body;
   assert.equal(mods.length, 12);
-  assert.deepEqual(mods.filter((m: any) => m.status === 'IMPLEMENTED').map((m: any) => m.id), ['M01', 'M02', 'M03', 'M04', 'M07', 'M09', 'M10', 'M13', 'M15', 'M16']);
+  assert.deepEqual(mods.filter((m: any) => m.status === 'IMPLEMENTED').map((m: any) => m.id), ['M01', 'M02', 'M03', 'M04', 'M06', 'M07', 'M09', 'M10', 'M11', 'M13', 'M15', 'M16']);
   assert.deepEqual(mods.filter((m: any) => m.enabled).map((m: any) => m.id), ['M01']);
 });
 

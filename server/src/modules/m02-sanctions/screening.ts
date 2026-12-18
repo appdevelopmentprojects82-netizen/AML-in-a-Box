@@ -11,6 +11,7 @@ import type { ListSource } from './lists.ts';
 import { normalizeName, scoreTokens } from './matching.ts';
 import { watchlistEntries, matchWatchlist } from '../m04-watchlist/watchlist.ts';
 import { dmy, dmyTime } from '../../platform/dates.ts';
+import { raiseAlertForScreening } from '../m06-alerts/alerts.ts';
 
 /** Only results of 80% or more are kept and shown; anything lower is simply "No Match Found". */
 export const DEFAULT_THRESHOLD = 80;
@@ -185,9 +186,9 @@ export function trueMatchFor(db: Db, orgId: string, customerId: string): { avail
  * Re-screens the NAME of every approved customer of every firm that has M02 (and M01) enabled, against the newest
  * stored lists. Officers are notified only when a customer newly shows a potential match that needs a decision.
  */
-export function runDailyRescreen(db: Db): { firms: number; screened: number; newPending: number; failed: number } {
+export function runDailyRescreen(db: Db, onlyOrgId?: string): { firms: number; screened: number; newPending: number; failed: number } {
   const total = { firms: 0, screened: 0, newPending: 0, failed: 0 };
-  for (const org of all(db, "SELECT id FROM organizations WHERE status = 'ACTIVE'")) {
+  for (const org of all(db, "SELECT id FROM organizations WHERE status = 'ACTIVE'").filter((o) => !onlyOrgId || o.id === onlyOrgId)) {
     if (!isEntitled(db, org.id, 'M02') || !isEntitled(db, org.id, 'M01')) continue;
     total.firms++;
     const officers = all(db, `SELECT DISTINCT u.id FROM users u JOIN user_roles ur ON ur.user_id = u.id WHERE u.org_id = ? AND u.status = 'ACTIVE' AND ur.role = 'COMPLIANCE_OFFICER'`, org.id);
@@ -198,6 +199,8 @@ export function runDailyRescreen(db: Db): { firms: number; screened: number; new
         const id = runScreening(db, { orgId: org.id, name: c.name, subjectType: c.customerType === 'COMPANY' ? 'ENTITY' : 'INDIVIDUAL', birthYear: null,
           customerId: c.customerId, customerNumber: c.customerNumber, trigger: 'DAILY_RESCREEN', actor: null });
         total.screened++;
+        // Overnight screening: a match that is still undecided becomes an alert for a maker to investigate (once per set of matches).
+        raiseAlertForScreening(db, org.id, id);
         if (statusOf(db, id) === 'PENDING_REVIEW' && !beforePending) {
           total.newPending++;
           for (const o of officers) notify(db, org.id, o.id, `Sanctions screening: ${c.customerNumber} has a potential match that needs your decision`, `/sanctions/screenings/${id}`);

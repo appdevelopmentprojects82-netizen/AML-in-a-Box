@@ -1,3 +1,4 @@
+import type { HistoryEntry } from '../m15-360/history.ts';
 import ExcelJS from 'exceljs';
 import PDFDocument from 'pdfkit';
 import type { CddCaseDetailV1 } from '../m01-cdd/contracts.ts';
@@ -71,7 +72,7 @@ export async function customerListXlsx(lines: ReportLine[], f: ReportFilter, met
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
-export async function customerDetailXlsx(d: CddCaseDetailV1, archive: ArchiveLine[] | null, meta: ReportMeta, screening: string, risk: string): Promise<Buffer> {
+export async function customerDetailXlsx(d: CddCaseDetailV1, archive: ArchiveLine[] | null, meta: ReportMeta, screening: string, risk: string, history: HistoryEntry[] = []): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'AML-in-a-Box prototype';
   infoSheet(wb, `Customer detail report - ${d.row.customerNumber}`, meta, []);
@@ -106,6 +107,12 @@ export async function customerDetailXlsx(d: CddCaseDetailV1, archive: ArchiveLin
   rev.columns = [{ header: 'Date and time (UTC)', width: 22 }, { header: 'Revision', width: 10 }, { header: 'Event', width: 34 }, { header: 'By', width: 26 }, { header: 'Comment', width: 80 }];
   styleHeader(rev.getRow(1));
   d.trail.forEach((e) => { const r = rev.addRow([utc(e.at), e.revisionNo ?? '', e.action, e.actor, e.comment]); r.getCell(5).alignment = { wrapText: true, vertical: 'top' }; });
+
+  // Everything that happened to the customer, newest first: onboarding, documents and renewed IDs, screenings, risk, alerts, GoAML reports.
+  const hs = wb.addWorksheet('Customer history', { views: [{ state: 'frozen', ySplit: 1 }] });
+  hs.columns = [{ header: 'Date and time (UTC)', width: 22 }, { header: 'Type', width: 18 }, { header: 'Event', width: 48 }, { header: 'Detail', width: 90 }];
+  styleHeader(hs.getRow(1));
+  history.forEach((h) => { const r = hs.addRow([utc(h.at), word(h.kind), h.title, h.detail]); r.getCell(4).alignment = { wrapText: true, vertical: 'top' }; });
 
   if (archive) {
     const ar = wb.addWorksheet('Archive (M10)');
@@ -194,7 +201,7 @@ export function customerListPdf(lines: ReportLine[], f: ReportFilter, meta: Repo
   return finish(doc);
 }
 
-export function customerDetailPdf(d: CddCaseDetailV1, archive: ArchiveLine[] | null, meta: ReportMeta, screening: string, risk: string): Promise<Buffer> {
+export function customerDetailPdf(d: CddCaseDetailV1, archive: ArchiveLine[] | null, meta: ReportMeta, screening: string, risk: string, history: HistoryEntry[] = []): Promise<Buffer> {
   const { t, state } = makeText();
   const doc = new PDFDocument({ size: 'A4', margins: { top: 50, bottom: 56, left: 50, right: 50 }, bufferPages: true,
     info: { Title: `Customer detail report ${d.row.customerNumber}`, Creator: 'AML-in-a-Box prototype' } });
@@ -247,6 +254,10 @@ export function customerDetailPdf(d: CddCaseDetailV1, archive: ArchiveLine[] | n
     if (archive.length === 0) doc.font('Helvetica').fontSize(10).text('Nothing archived for this customer.', { width });
     archive.forEach((a, i) => row(`${i + 1}. ${a.fileName}`, `${word(a.classId)} - archived ${utc(a.archivedAt)} - retain until ${dmy(a.retainUntil)} - ${word(a.status)}`));
   }
+
+  heading(`Customer history (${history.length})`);
+  if (history.length === 0) doc.font('Helvetica').fontSize(10).text('Nothing recorded yet.', { width });
+  for (const h of history) row(`${utc(h.at)} - ${h.title}`, `${word(h.kind)}${h.detail ? ` - ${h.detail}` : ''}`);
 
   heading('Case audit trail');
   for (const e of d.trail) row(`${utc(e.at)} - ${e.action}`, `${e.actor}${e.revisionNo ? ` - revision ${e.revisionNo}` : ''}${e.comment ? `\nComment: ${e.comment}` : ''}`);

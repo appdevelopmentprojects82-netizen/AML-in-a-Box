@@ -8,7 +8,7 @@ import { createTemplate, publishTemplate } from '../src/modules/m01-cdd/template
 import { DEMO_COMPANY, DEMO_INDIVIDUAL } from './demo-templates.ts';
 import { CREDENTIALS_FILE, DATA_DIR, ensureMaster, recordCredential } from './lib.ts';
 
-const ORG_NAME = 'Demo Realty LLC (SYNTHETIC)';
+const ORG_NAME = 'Demo Realty LLC';
 // Test logins chosen by the owner. One shared password for every demo account (synthetic data only; never reuse it anywhere real).
 const DEMO_PASSWORD = 'password';
 
@@ -30,7 +30,7 @@ if (one(db, 'SELECT 1 AS x FROM organizations WHERE name = ?', ORG_NAME)) {
   const credentials: [string, string, string][] = [];
   tx(db, () => {
     const orgId = createOrganization(db, master, { name: ORG_NAME, sector: 'REAL_ESTATE', jurisdiction: 'UAE_MAINLAND', maxUsers: 25 });
-    for (const m of ['M01', 'M02', 'M03', 'M04', 'M07', 'M09', 'M10', 'M13', 'M15', 'M16']) setEntitlement(db, master, orgId, m, true, null);
+    for (const m of ['M01', 'M02', 'M03', 'M04', 'M06', 'M07', 'M09', 'M10', 'M11', 'M13', 'M15', 'M16']) setEntitlement(db, master, orgId, m, true, null);
     // Owner-approved route (D-05): one level; any Checker or Compliance Officer other than the maker.
     saveRoute(db, master, orgId, [{ roles: ['CDD_CHECKER', 'COMPLIANCE_OFFICER'] }]);
     for (const [type, name, def] of [

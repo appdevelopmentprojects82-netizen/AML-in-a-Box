@@ -12,6 +12,9 @@ import { latestRiskRatingsV1 } from '../m03-risk/assessments.ts';
 import { latestScreeningStatusV1 } from '../m02-sanctions/screening.ts';
 import { allAdverseOutcomes } from '../m02-sanctions/adverse-media.ts';
 import { DOC_CATEGORIES } from '../m01-cdd/documents.ts';
+import { customerHistory } from './history.ts';
+import { alertsForCustomer } from '../m06-alerts/alerts.ts';
+import { reportsForCustomer } from '../m07-sar/goaml.ts';
 
 /**
  * M15 360 Database: one place to find a customer and see everything the system holds about them. It reads other modules only
@@ -110,6 +113,9 @@ export function db360Routes(deps: Deps): Router {
     audit(db, { orgId, actor: currentUser(res), category: 'CDD', action: 'DB360_PROFILE_VIEWED', objectType: 'CDD', objectId: customerId, details: {} });
     res.json({
       identity, case: detail, documents, documentGroups, sarReports: sar,
+      history: customerHistory(db, orgId, customerId),
+      alerts: isEntitled(db, orgId, 'M06') ? alertsForCustomer(db, orgId, customerId) : null,
+      goamlReports: isEntitled(db, orgId, 'M07') ? reportsForCustomer(db, orgId, customerId).filter((g) => currentUser(res).roles.some((x) => ['COMPLIANCE_OFFICER', 'BUSINESS_HEAD', 'READ_ONLY_AUDITOR', 'CDD_CHECKER'].includes(x)) || g.authorId === currentUser(res).id) : null,
       risk: risk ? { overall: risk.overall, status: risk.status, runAt: risk.runAt, assessmentId: risk.assessmentId } : null,
       screening: screening ? { status: screening.status, runAt: screening.runAt, screeningId: screening.screeningId } : null, adverseMedia: adverse,
     });

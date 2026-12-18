@@ -5,7 +5,11 @@ import { ApiError, api, fmt, setCsrf } from './api';
 import type { Me, Meta, ModuleInfo } from './api';
 import { OrgDetail, OrgList, MasterAudit } from './pages/Master';
 import { TemplateBuilder } from './pages/TemplateBuilder';
-import { CddDashboard, CddQueue, CddTasks } from './pages/CddList';
+import { CddDashboard, CddTasks } from './pages/CddList';
+import { QueuePage } from './pages/Queue';
+import { AlertPage, AlertsPage } from './pages/Alerts';
+import { GoamlEditor, GoamlPage } from './pages/Goaml';
+import { TrainingPage } from './pages/Training';
 import { CddDetail } from './pages/CddDetail';
 import { FirmAudit, FirmUsers } from './pages/FirmAdmin';
 import { ReportsPage } from './pages/Reports';
@@ -13,7 +17,6 @@ import { AssessmentPage, RiskPage } from './pages/Risk';
 import { MasterSanctionsPage, SanctionsPage, ScreeningPage } from './pages/Sanctions';
 import { Home } from './pages/Home';
 import { Db360Page } from './pages/Db360';
-import { SarPage } from './pages/Sar';
 import { DocReaderPage } from './pages/DocReader';
 import { PoliciesPage } from './pages/Policies';
 import { WatchlistPage } from './pages/Watchlist';
@@ -161,10 +164,17 @@ const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((
 
 /** Round avatar in the top bar; opens the profile with update password and sign out. */
 function ProfileMenu() {
-  const { me, logout } = useSession();
+  const { me, logout, reload } = useSession();
   const [open, setOpen] = useState(false);
+  const [err, setErr] = useState('');
   const nav = useNavigate();
   const name = cleanName(me.displayName);
+  const profiles = me.profiles ?? [];
+  const switchTo = async (role: string) => {
+    if (role === me.activeProfile) return;
+    setErr('');
+    try { await api('POST', '/auth/switch-profile', { role }); setOpen(false); await reload(); nav('/home'); } catch (e) { setErr((e as Error).message); }
+  };
   return (
     <div className="profile">
       <button className="avatar" onClick={() => setOpen(!open)} aria-label="Profile" aria-expanded={open}>{initials(name)}</button>
@@ -178,6 +188,13 @@ function ProfileMenu() {
               <div><span className="muted small">E-mail</span><b>{me.email}</b></div>
               <div><span className="muted small">Access</span><b>{accessOf(me)}</b></div>
             </div>
+            {profiles.length > 1 && (
+              <>
+                <div className="muted small" style={{ marginTop: 10 }}>Switch profile</div>
+                <div className="switch">{profiles.map((r) => <button key={r} className={r === me.activeProfile ? 'on' : ''} onClick={() => switchTo(r)}>{ACCESS[r] ?? r}</button>)}</div>
+                {err && <div className="small" style={{ color: 'var(--bad)', marginTop: 6 }}>{err}</div>}
+              </>
+            )}
             <button onClick={() => { setOpen(false); nav('/account'); }}>Update password</button>
             <button onClick={() => { setOpen(false); logout(); }}>Sign out</button>
           </div>
@@ -202,7 +219,6 @@ function Shell({ children }: { children: ReactNode }) {
         <ProfileMenu />
       </header>
       <div className="main">
-        <div className="banner">Prototype for testing with <b>synthetic data only</b>. Not legally reviewed, not production-ready. AI features need an API key on the server; country ratings come from the Basel AML Index (Basic edition) once its file is loaded.</div>
         <div className="content">{children}</div>
       </div>
     </div>
@@ -255,7 +271,13 @@ export function App() {
             </>
           ) : (
             <>
-              <Route path="/cdd" element={<CddQueue />} />
+              <Route path="/queue" element={<QueuePage />} />
+              <Route path="/cdd" element={<Navigate to="/queue" replace />} />
+              <Route path="/alerts" element={<AlertsPage />} />
+              <Route path="/alerts/:id" element={<AlertPage />} />
+              <Route path="/goaml" element={<GoamlPage />} />
+              <Route path="/goaml/:id" element={<GoamlEditor />} />
+              <Route path="/training" element={<TrainingPage />} />
               <Route path="/cdd-dashboard" element={<CddDashboard />} />
               <Route path="/cdd-tasks" element={<CddTasks />} />
               <Route path="/cdd/:id" element={<CddDetail />} />
@@ -266,8 +288,8 @@ export function App() {
               <Route path="/screening/results/:id" element={<ScreeningPage />} />
               <Route path="/sanctions" element={<Navigate to="/screening" replace />} />
               <Route path="/db360" element={<Db360Page />} />
-              <Route path="/sar" element={<SarPage />} />
-              <Route path="/sar/:id" element={<SarPage />} />
+              <Route path="/sar" element={<Navigate to="/goaml" replace />} />
+              <Route path="/sar/:id" element={<Navigate to="/goaml" replace />} />
               <Route path="/doc-reader" element={<DocReaderPage />} />
               <Route path="/policies" element={<PoliciesPage />} />
               <Route path="/watchlist" element={<WatchlistPage />} />

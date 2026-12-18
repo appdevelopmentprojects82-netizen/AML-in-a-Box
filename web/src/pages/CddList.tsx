@@ -72,7 +72,7 @@ export function CddDashboard() {
       <div className="head">
         <div><h1>Onboarding dashboard</h1><div className="muted">All cases, including the completed ones, that your role may see. Your current work is in your queue.</div></div>
         <div className="row">
-          {me.roles.some((r) => ['CDD_MAKER', 'CDD_CHECKER', 'BUSINESS_HEAD', 'COMPLIANCE_OFFICER'].includes(r)) && <Link className="btn gold" to="/cdd">My queue</Link>}
+          {me.roles.some((r) => ['CDD_MAKER', 'CDD_CHECKER', 'BUSINESS_HEAD', 'COMPLIANCE_OFFICER'].includes(r)) && <Link className="btn gold" to="/queue">My queue</Link>}
         </div>
         {isMaker && (
           <div className="row">
@@ -107,46 +107,4 @@ export function CddDashboard() {
   );
 }
 
-/** The working queue: only what is in this person's hands now. Completed and submitted cases are in the dashboard. */
-export function CddQueue() {
-  const nav = useNavigate();
-  const [q, setQ] = useState<any>(null);
-  const [templates, setTemplates] = useState<any[]>([]);
-  const [error, setError] = useState<unknown>(null);
-  useEffect(() => {
-    api('GET', '/firm/cdd/queue').then((r) => { setQ(r); if (r.isMaker) api('GET', '/firm/cdd/templates/active').then(setTemplates).catch(() => {}); }).catch(setError);
-  }, []);
-  if (error) return <NotEnabled error={error} />;
-  if (!q) return <div className="muted">Loading…</div>;
-  if (!q.isMaker && !q.isApprover) return <Navigate to="/cdd-dashboard" replace />;
-  const create = async (customerType: string) => {
-    try { const d = await api('POST', '/firm/cdd', { customerType }); nav(`/cdd/${d.customer.id}`); } catch (e) { setError(e); }
-  };
-  return (
-    <>
-      <div className="head">
-        <div><h1>My queue</h1><div className="muted">Only the cases that need you now. Finished cases are in the dashboard.</div></div>
-        <div className="row">
-          {q.isMaker && templates.map((t) => <button key={t.customerType} className="primary" onClick={() => create(t.customerType)} title={`${t.name} · v${t.version}`}>+ New {label(t.customerType).toLowerCase()} CDD</button>)}
-          <Link className="btn" to="/cdd-dashboard">Dashboard and completed cases</Link>
-        </div>
-      </div>
-      {q.isMaker && (
-        <div className="card">
-          <h2>To complete or amend <span className="badge DRAFT">{q.maker.length}</span></h2>
-          <p className="muted small">Drafts you are working on and cases a checker returned to you. Once you submit a case it leaves this list.</p>
-          <Rows items={q.maker} />
-        </div>
-      )}
-      {q.isApprover && (
-        <div className="card">
-          <h2>Waiting for your decision <span className="badge DRAFT">{q.approvals.length}</span></h2>
-          <p className="muted small">Cases submitted for approval at a level your role can decide. Cases you submitted yourself never appear here.</p>
-          <Rows items={q.approvals} extra />
-        </div>
-      )}
-    </>
-  );
-}
-
-export function CddTasks() { return <Navigate to="/cdd" replace />; }
+export function CddTasks() { return <Navigate to="/queue" replace />; }

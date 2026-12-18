@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { api, countryName, fmt, label } from '../api';
 import { ErrorNote, useSession } from '../App';
 import { RatingBadge } from './Risk';
+import { Timeline } from '../components/Timeline';
 
 const MATCH_TEXT: Record<string, string> = { NAME: 'name', PASSPORT: 'passport number', NATIONAL_ID: 'national ID', PHONE: 'phone', EMAIL: 'e-mail', CUSTOMER_NUMBER: 'customer number' };
 const SCREEN_TEXT: Record<string, string> = { NO_MATCH: 'No match', PENDING_REVIEW: 'Pending review', TRUE_MATCH: 'True match', FALSE_MATCH: 'False match' };
@@ -50,6 +51,7 @@ export function Db360Page() {
                 <table><thead><tr><th>Name</th><th>Role</th><th>%</th><th>Nationality</th><th>Residence</th></tr></thead>
                   <tbody>{idn.parties.map((p: any, i: number) => <tr key={i}><td>{p.name}</td><td>{label(p.role)}</td><td>{p.percent ?? '—'}</td><td>{p.nationality ? countryName(p.nationality) : '—'}</td><td>{p.residence ? countryName(p.residence) : '—'}</td></tr>)}</tbody></table></div>
             )}
+            <div className="card"><h2>Customer history</h2><p className="muted small">Onboarding, documents (including renewed ID documents), screenings, risk assessments, alerts and goAML reports, newest first.</p><Timeline items={profile.history ?? []} /></div>
             <div className="card"><h2>Documents ({profile.documents.length})</h2>
               {profile.documentGroups.length === 0 && <div className="muted">No documents.</div>}
               {profile.documentGroups.map((g: any) => (
@@ -69,7 +71,22 @@ export function Db360Page() {
                 <dt>Sanctions screening</dt><dd>{profile.screening ? <>{SCREEN_TEXT[profile.screening.status] ?? profile.screening.status} <Link to={`/screening/results/${profile.screening.screeningId}`}>open</Link></> : <span className="muted">Not screened</span>}</dd>
                 <dt>Adverse media</dt><dd>{profile.adverseMedia ? label(profile.adverseMedia) : <span className="muted">Not searched</span>}</dd>
               </dl></div>
-            {profile.sarReports && <div className="card"><h2>SAR / STR reports</h2>{profile.sarReports.length === 0 ? <div className="muted">None.</div> : profile.sarReports.map((s: any) => <div key={s.id}><Link to={`/sar/${s.id}`}>{s.reference}</Link> <span className="muted small">{s.type} · {label(s.status)} · {fmt(s.updatedAt)}</span></div>)}</div>}
+            {profile.alerts && (
+              <div className="card"><h2>Alerts</h2>
+                {profile.alerts.length === 0 ? <div className="muted">None.</div> : profile.alerts.map((a: any) => (
+                  <div key={a.id} style={{ marginBottom: 6 }}><Link to={`/alerts/${a.id}`}><b>{a.number}</b></Link> <span className={`badge ${a.status}`}>{a.status === 'CLOSED' ? 'Closed' : a.status === 'OPEN' ? 'Open' : 'Waiting for the checker'}</span>
+                    <div className="muted small">{a.disposition ? `${label(a.disposition)} · ` : ''}raised {fmt(a.createdAt)}</div></div>
+                ))}
+              </div>
+            )}
+            {profile.goamlReports && (
+              <div className="card"><h2>goAML reports</h2>
+                {profile.goamlReports.length === 0 ? <div className="muted">None.</div> : profile.goamlReports.map((g: any) => (
+                  <div key={g.id} style={{ marginBottom: 6 }}><Link to={`/goaml/${g.id}`}><b>{g.reference}</b></Link> <span className={`badge ${g.status}`}>{g.statusText}</span>
+                    <div className="muted small">{g.formName} · updated {fmt(g.updatedAt)}</div></div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </>

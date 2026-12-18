@@ -161,3 +161,36 @@ details.collapse .collapse-body { padding: 14px 16px 16px; }
 .bar .profile-pop button:hover { background: #e4ecf8; }
 .profile-rows > div { display: flex; flex-direction: column; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .profile-rows b { font-weight: 600; word-break: break-all; }
+
+/* ---- queue, alerts, goAML, training ---------------------------------------------------------------- */
+.pills { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.pill { background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 6px 14px; font-size: 13px; cursor: pointer; color: var(--ink); }
+.pill b { margin-left: 6px; background: #eef1f6; border-radius: 9px; padding: 0 7px; font-size: 12px; }
+.pill.on { background: #14233b; color: #fff; border-color: #14233b; } .pill.on b { background: rgba(255,255,255,.2); color: #fff; }
+.kind { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; padding: 2px 9px; border-radius: 6px; background: #e9edf3; color: #3d4a5c; }
+.kind.k-ONBOARDING { background: #dbe9ff; color: #1c4f9c; } .kind.k-WATCHLIST { background: #fdeccd; color: #8a5300; }
+.kind.k-ALERT { background: #fde0dd; color: #a02a45; } .kind.k-GOAML { background: #e6e0fb; color: #4b34a0; }
+.badge.OPEN { background: #fdeccd; color: var(--warn); } .badge.CLOSED { background: #d8f3e3; color: var(--ok); }
+.badge.TRUE_MATCH { background: #fde0dd; color: var(--bad); } .badge.FALSE_MATCH, .badge.CLOSED_SATISFACTORY { background: #d8f3e3; color: var(--ok); } .badge.CLOSED_UNSATISFACTORY { background: #fde0dd; color: var(--bad); }
+
+.timeline { list-style: none; margin: 0; padding: 0; }
+.timeline li { position: relative; padding: 0 0 14px 22px; border-left: 2px solid var(--line); margin-left: 6px; }
+.timeline li::before { content: ''; position: absolute; left: -6px; top: 3px; width: 10px; height: 10px; border-radius: 50%; background: #14233b; }
+.timeline li.ID_RENEWAL::before { background: #d9b56b; } .timeline li.ALERT::before { background: #a02a45; } .timeline li.GOAML::before { background: #4b34a0; }
+.timeline li.SCREENING::before { background: #1b5fb4; } .timeline li.RISK::before { background: #8a5300; } .timeline li.DOCUMENT::before { background: #5c6b82; }
+.timeline .tl-title { font-weight: 600; } .timeline .tl-meta { color: var(--muted); font-size: 12px; }
+
+.gform .gsec { margin-bottom: 14px; }
+.gform .gsec > h2 { margin: 0 0 8px; font-size: 16px; }
+.gform .grecord { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 10px; background: #fbfcfe; }
+.gform .grecord > .ghead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-weight: 600; }
+.gform textarea { min-height: 84px; }
+.gform .gfield.wide { grid-column: 1 / -1; }
+.vbox { border-radius: 10px; padding: 10px 14px; margin-bottom: 10px; font-size: 13px; }
+.vbox.err { background: #fde0dd; color: #8a1f17; } .vbox.warn { background: #fdeccd; color: #7a4a00; } .vbox.info { background: #dbe9ff; color: #1c4f9c; } .vbox.calc { background: #eef1f6; color: #3d4a5c; }
+.vbox ul { margin: 4px 0 0; padding-left: 18px; }
+.sticky-actions { position: sticky; bottom: 0; background: rgba(255,255,255,.96); border-top: 1px solid var(--line); padding: 10px 0; margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; z-index: 5; }
+.profile-pop .switch { display: flex; gap: 6px; margin-top: 8px; }
+.profile-pop .switch button { margin-top: 0; text-align: center; }
+.bar .profile-pop .switch button.on { background: #14233b; color: #fff; border-color: #14233b; }
+button.danger { background: #fff; color: var(--bad); border: 1px solid var(--bad); } button.danger:hover { background: #fde0dd; }

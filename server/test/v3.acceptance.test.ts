@@ -22,8 +22,10 @@ type User = Awaited<ReturnType<typeof onboardUser>>;
 let app: App;
 let master: Client;
 let orgA: string, orgB: string;
-let maker: User, officer: User, auditor: User, bhead: User, makerB: User;
+let maker: User, officer: User, auditor: User, bhead: User, makerB: User, checker: User;
 const MODULES = ['M02', 'M03', 'M04', 'M13', 'M15', 'M16'];
+/** A watchlist entry takes effect only after a checker approves it. */
+const approveWatch = async (id: string) => assert.equal((await checker.client.post(`/firm/watchlist/${id}/decide`, { decision: 'APPROVE' })).status, 200);
 
 async function setupOrg(name: string) {
   const org = await master.post('/master/organizations', { name, sector: 'REAL_ESTATE', jurisdiction: 'UAE_MAINLAND', enableCdd: true });
@@ -63,6 +65,7 @@ before(async () => {
   auditor = await onboardUser(app, master, orgA, 'auditor@v3-a.test', ['READ_ONLY_AUDITOR']);
   bhead = await onboardUser(app, master, orgA, 'bhead@v3-a.test', ['BUSINESS_HEAD']);
   makerB = await onboardUser(app, master, orgB, 'maker@v3-b.test', ['CDD_MAKER']);
+  checker = await onboardUser(app, master, orgA, 'checker@v3-a.test', ['CDD_CHECKER']);
 });
 after(async () => { setAiClientForTests(null); delete process.env.ANTHROPIC_API_KEY; await app.stop(); });
 
@@ -123,6 +126,16 @@ test('W04 Internal watchlist: name, restriction and reason are mandatory; roles;
   assert.equal((await officer.client.get('/firm/watchlist?q=998877')).body.items.length, 1, 'found by passport number');
   assert.equal((await makerB.client.get('/firm/watchlist')).body.items.length, 0, 'another firm sees nothing');
   assert.equal((await makerB.client.get('/firm/watchlist')).status, 200);
+
+  // Approval: a new entry is pending and unused until a checker (not its author) approves it.
+  assert.equal(list.items[0].status, 'PENDING_APPROVAL');
+  assert.equal((await checker.client.get('/firm/watchlist/queue')).body.approvals.length, 1, 'it is in the checker queue');
+  assert.equal((await maker.client.get('/firm/watchlist/queue')).body.approvals.length, 0, 'not in the maker queue');
+  assert.equal((await maker.client.post(`/firm/watchlist/${ok.body.id}/decide`, { decision: 'APPROVE' })).status, 403, 'a maker profile cannot approve');
+  assert.equal((await checker.client.post(`/firm/watchlist/${ok.body.id}/decide`, { decision: 'REJECT' })).status, 400, 'a rejection needs a reason');
+  await approveWatch(ok.body.id);
+  assert.equal((await officer.client.get('/firm/watchlist')).body.items[0].status, 'ACTIVE');
+  assert.equal((await checker.client.post(`/firm/watchlist/${ok.body.id}/decide`, { decision: 'APPROVE' })).status, 409, 'already decided');
 });
 
 test('W05 A screening searches the watchlist, shows the reason, and the screening roles record a true / false match', async () => {
@@ -286,6 +299,7 @@ test('W15 Watchlist numbers WL00001, WL00002 per firm, never reused; adverse med
   const a = await officer.client.post('/firm/watchlist', { name: 'Numbered One', restriction: 'RESTRICTED', reason: 'Test reason one' });
   const b = await officer.client.post('/firm/watchlist', { name: 'Numbered Two', restriction: 'PROHIBITED', reason: 'Test reason two' });
   assert.equal(a.status, 201, JSON.stringify(a.body));
+  await approveWatch(a.body.id); await approveWatch(b.body.id);
   const na = a.body.number as string, nb = b.body.number as string;
   assert.match(na, /^WL\d{5}$/);
   assert.equal(Number(nb.slice(2)), Number(na.slice(2)) + 1);

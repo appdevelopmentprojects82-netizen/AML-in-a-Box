@@ -13,6 +13,15 @@ function due(db: Db, job: string, everyMs: number): boolean {
   const s = one(db, 'SELECT last_started_at FROM m02_job_state WHERE job = ?', job);
   return !s?.last_started_at || Date.now() - Date.parse(s.last_started_at) >= everyMs;
 }
+/** The overnight screening runs once a night, after 02:00 UAE time (22:00 UTC). If the application was off, it catches up on the next pass. */
+export const OVERNIGHT_UTC_HOUR = 22;
+export function dueOvernight(db: Db, job: string, at = new Date()): boolean {
+  const s = one(db, 'SELECT last_started_at FROM m02_job_state WHERE job = ?', job);
+  if (!s?.last_started_at) return true;
+  const today = Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate(), OVERNIGHT_UTC_HOUR);
+  const lastBoundary = today > at.getTime() ? today - 24 * 60 * 60 * 1000 : today;
+  return Date.parse(s.last_started_at) < lastBoundary;
+}
 function mark(db: Db, job: string, started: string, outcome: string, message: string) {
   run(db, `INSERT INTO m02_job_state (job, last_started_at, last_finished_at, last_outcome, message) VALUES (?, ?, ?, ?, ?)
            ON CONFLICT(job) DO UPDATE SET last_started_at = excluded.last_started_at, last_finished_at = excluded.last_finished_at, last_outcome = excluded.last_outcome, message = excluded.message`,
@@ -38,7 +47,7 @@ export async function runDueJobs(db: Db, fetcher: Fetcher = defaultFetch): Promi
     const started = now();
     try { const r = await refreshCountryRiskFeed(db); mark(db, 'COUNTRY_RISK', started, r.outcome, r.message); } catch (e: any) { mark(db, 'COUNTRY_RISK', started, 'FAILED', String(e?.message ?? e)); }
   }
-  if (due(db, 'DAILY_RESCREEN', RESCREEN_EVERY_MS)) {
+  if (dueOvernight(db, 'DAILY_RESCREEN')) {
     const started = now();
     try {
       const r = runDailyRescreen(db);

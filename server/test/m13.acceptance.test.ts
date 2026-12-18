@@ -180,7 +180,7 @@ test('R06 Customer detail report: all information, case trail with comments, doc
   assert.equal(x.status, 200);
   assert.match(x.headers.get('content-disposition') ?? '', new RegExp(`${cases.alice.number}-detail-report\\.xlsx`));
   const wb = await xlsx(x.body);
-  assert.deepEqual(wb.worksheets.map((w) => w.name), ['Report info', 'Customer', 'CDD answers', 'Documents', 'Revisions and decisions']);
+  assert.deepEqual(wb.worksheets.map((w) => w.name), ['Report info', 'Customer', 'CDD answers', 'Documents', 'Revisions and decisions', 'Customer history']);
   assert.match(JSON.stringify(wb.getWorksheet('CDD answers')!.getSheetValues()), /Alice Synthetic/);
   assert.match(JSON.stringify(wb.getWorksheet('Revisions and decisions')!.getSheetValues()), /Approver comment RPT-2/);
   const p = await auditor.client.get(`/firm/reports/customers/${cases.alice.id}/detail.pdf`);

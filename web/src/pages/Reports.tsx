@@ -1,3 +1,4 @@
+import { Timeline } from '../components/Timeline';
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, fmt, fmtDate, label } from '../api';
@@ -121,6 +122,11 @@ function DetailReport({ id, onClose }: { id: string; onClose: () => void }) {
           </table>
         </div>
       )}
+
+      <div className="section">
+        <h3>Customer history · {d.history?.length ?? 0} event(s)</h3>
+        <Timeline items={d.history ?? []} />
+      </div>
 
       <div className="section">
         <h3>Case audit trail</h3>

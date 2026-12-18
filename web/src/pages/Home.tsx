@@ -1,8 +1,7 @@
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../api';
 import { ModuleArt } from '../components/Art';
 import { useSession } from '../App';
+import { useMyQueue } from './Queue';
 
 const ALL_FIRM = ['CDD_MAKER', 'CDD_CHECKER', 'BUSINESS_HEAD', 'COMPLIANCE_OFFICER', 'READ_ONLY_AUDITOR'];
 interface Tile { id: string; code: string; title: string; text: string; to: string | null; flag?: string; dev?: boolean; off?: boolean; count?: number }
@@ -10,10 +9,9 @@ interface Tile { id: string; code: string; title: string; text: string; to: stri
 /** The landing page: one tall tile per module with its own artwork and name. */
 export function Home() {
   const { me, modules } = useSession();
-  const [tasks, setTasks] = useState(0);
+  const queue = useMyQueue();
+  const tasks = queue?.length ?? 0;
   const decider = me.roles.some((r) => ['CDD_MAKER', 'CDD_CHECKER', 'BUSINESS_HEAD', 'COMPLIANCE_OFFICER'].includes(r));
-  const m01 = modules.find((m) => m.id === 'M01')?.enabled;
-  useEffect(() => { if (m01 && decider) api('GET', '/firm/cdd/queue').then((t) => setTasks(t.maker.length + t.approvals.length)).catch(() => {}); }, [m01, decider]);
 
   if (me.isMaster) {
     const master: Tile[] = [
@@ -40,14 +38,17 @@ export function Home() {
     return { id, code: id, title, text, to: enabled && allowed ? to : enabled ? null : to, flag: !enabled ? 'Not enabled' : !allowed ? 'No access' : undefined, off: !enabled || !allowed, ...extra };
   };
   const tiles: Tile[] = [
-    live('M01', 'Onboarding', 'Customer due diligence, documents, screening and risk assessment, then maker-checker approval.', '/cdd', ALL_FIRM, { count: tasks }),
+    ...(decider ? [{ id: 'QUEUE', code: 'Work', title: 'My Queue', text: 'Everything waiting for you: onboarding cases, watchlist entries, alerts and goAML reports.', to: '/queue', count: tasks } as Tile] : []),
+    live('M01', 'Onboarding', 'Customer due diligence, documents, screening and risk assessment, then maker-checker approval.', '/cdd-dashboard', ALL_FIRM),
     live('M02', 'Screening', 'Screen a name against UN, UAE, OFAC, EU and UK lists and public adverse media. Export a PDF report.', '/screening', ALL_FIRM),
+    live('M06', 'Alerts & Investigations', 'Potential matches from the overnight screening, investigated and closed with a checker\'s approval.', '/alerts', ALL_FIRM),
     live('M04', 'Internal Watchlist', 'The firm\'s own restricted and prohibited names, with the reason. Every screening searches it.', '/watchlist', ALL_FIRM),
     live('M03', 'Risk Assessment', 'Low, medium, high or restricted, with the reason behind every rating.', '/risk', ALL_FIRM),
     live('M15', '360 Database', 'Find any customer by name, passport, national ID, phone or e-mail.', '/db360', ALL_FIRM),
-    live('M07', 'goAML SAR / STR', 'Fillable report filled from the customer record, exported to Word with the customer folder.', '/sar', ['COMPLIANCE_OFFICER', 'READ_ONLY_AUDITOR']),
+    live('M07', 'goAML Reporting', 'SAR, STR, CNMR, PNMR, DPMSR and REAR forms: prepared by a maker, approved by a checker, downloaded as Word or PDF.', '/goaml', ALL_FIRM),
     live('M16', 'Document Reader', 'Upload documents, read the details into editable fields and make a PDF.', '/doc-reader', ALL_FIRM),
     live('M09', 'Policies & Procedures', 'The firm\'s policy library by category, newest version first.', '/policies', [...ALL_FIRM, 'FIRM_ADMIN']),
+    live('M11', 'Training Records', 'Staff training records, entered or uploaded from the Excel template.', '/training', [...ALL_FIRM, 'FIRM_ADMIN']),
     live('M13', 'Reports', 'Customer reports by date, with Excel and PDF, and a full file per customer.', '/reports', ALL_FIRM),
   ];
   const admin: Tile[] = [];

@@ -169,6 +169,7 @@ export function cddRoutes(deps: Deps): Router {
         canDecide: roleMatch && current.maker_id !== user.id,
         selfApprovalBlocked: roleMatch && current.maker_id === user.id,
         canAmend: c.status === 'APPROVED' && user.roles.includes('CDD_MAKER'),
+        canDelete: c.status === 'DRAFT' && c.created_by === user.id && user.roles.includes('CDD_MAKER') && current.revision_no === 1 && !current.submitted_at,
         canAddNote: has(user, DECIDER_ROLES) && c.status === 'PENDING_APPROVAL',
         canExportPdf: !!one(db, 'SELECT 1 AS x FROM cdd_revisions WHERE customer_id = ? AND submitted_at IS NOT NULL LIMIT 1', c.id),
       },
@@ -263,11 +264,13 @@ export function cddRoutes(deps: Deps): Router {
     const id = tx(db, () => {
       const tv = activeTemplateVersion(orgId, customerType);
       if (!tv) throw conflict('NO_ACTIVE_TEMPLATE', `No published ${customerType} template is configured for this organization`);
-      // Owner-approved format: CUS-<year>-<6 digits>, unique within the organization.
+      // Customer number: two-digit year followed by a serial that starts at 10001 (2610001, 2610002, ...), unique within the firm.
       const year = new Date().getUTCFullYear();
-      run(db, 'INSERT INTO org_counters (org_id, year, next_value) VALUES (?, ?, 1) ON CONFLICT(org_id, year) DO UPDATE SET next_value = next_value + 1', orgId, year);
-      const n = one(db, 'SELECT next_value FROM org_counters WHERE org_id = ? AND year = ?', orgId, year).next_value;
-      const customerNumber = `CUS-${year}-${String(n).padStart(6, '0')}`;
+      // The counter key is offset so it never shares a sequence with the older CUS-YYYY-NNNNNN numbers some firms already hold.
+      const counterKey = 100000 + year;
+      run(db, 'INSERT INTO org_counters (org_id, year, next_value) VALUES (?, ?, 1) ON CONFLICT(org_id, year) DO UPDATE SET next_value = next_value + 1', orgId, counterKey);
+      const n = one(db, 'SELECT next_value FROM org_counters WHERE org_id = ? AND year = ?', orgId, counterKey).next_value;
+      const customerNumber = `${String(year).slice(-2)}${10000 + n}`;
       const customerId = newId();
       const revId = newId();
       const t = now();
@@ -280,6 +283,32 @@ export function cddRoutes(deps: Deps): Router {
       return customerId;
     });
     res.status(201).json(detail(res, id));
+  });
+
+  // A draft that was never submitted can be deleted for good by the maker who started it. Screening and risk-assessment logs
+  // already written for it are immutable records and stay; the case, its answers and its files are removed.
+  r.delete('/:id', (req, res) => {
+    const user = currentUser(res);
+    const c = loadCustomer(res, String(req.params.id));
+    if (!user.roles.includes('CDD_MAKER')) throw forbidden('Only a CDD maker can delete a draft');
+    const revs = all(db, 'SELECT * FROM cdd_revisions WHERE customer_id = ?', c.id);
+    const everSubmitted = !!one(db, 'SELECT 1 AS x FROM cdd_submissions WHERE customer_id = ?', c.id) || !!one(db, 'SELECT 1 AS x FROM cdd_decisions WHERE customer_id = ?', c.id);
+    if (c.status !== 'DRAFT' || revs.length !== 1 || revs[0].state !== 'DRAFT' || everSubmitted) {
+      throw conflict('NOT_A_DRAFT', 'Only a draft that has never been submitted can be deleted');
+    }
+    if (c.created_by !== user.id || revs[0].maker_id !== user.id) throw forbidden('Only the maker who started this draft can delete it');
+    const files = all(db, 'SELECT storage_key FROM cdd_documents WHERE customer_id = ?', c.id).map((d) => d.storage_key as string);
+    tx(db, () => {
+      run(db, 'UPDATE cdd_customers SET current_revision_id = NULL, approved_revision_id = NULL WHERE id = ?', c.id);
+      run(db, 'DELETE FROM cdd_revision_documents WHERE revision_id = ?', revs[0].id);
+      run(db, 'DELETE FROM cdd_documents WHERE customer_id = ?', c.id);
+      run(db, 'DELETE FROM cdd_notes WHERE customer_id = ?', c.id);
+      run(db, 'DELETE FROM cdd_revisions WHERE customer_id = ?', c.id);
+      run(db, 'DELETE FROM cdd_customers WHERE id = ?', c.id);
+      cddAudit(user, 'CDD_DRAFT_DELETED', c.id, { customerNumber: c.customer_number, documents: files.length });
+    });
+    for (const key of files) { try { store.remove(key); } catch { /* the record is gone; a stray file is harmless */ } }
+    res.status(204).end();
   });
 
   r.get('/:id', (req, res) => {

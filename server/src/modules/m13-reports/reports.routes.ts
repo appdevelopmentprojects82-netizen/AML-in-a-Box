@@ -8,6 +8,7 @@ import type { Deps } from '../../platform/http.ts';
 import { isEntitled } from '../../platform/modules.ts';
 import { getCddCaseDetailV1, visibleCddCustomersV1 } from '../m01-cdd/contracts.ts';
 import { archivedItemsForCustomerV1 } from '../m10-archive/archive.ts';
+import { customerHistory } from '../m15-360/history.ts';
 import { RISK, SCREENING, customerReport, filterOptions, parseFilter, riskTexts, screeningTexts, searchCustomers } from './report-data.ts';
 import { customerDetailPdf, customerDetailXlsx, customerListPdf, customerListXlsx } from './report-files.ts';
 
@@ -79,26 +80,26 @@ export function reportRoutes(deps: Deps): Router {
     const d = getCddCaseDetailV1(db, orgId, id);
     if (!d) throw notFound();
     const archive = isEntitled(db, orgId, 'M10') ? archivedItemsForCustomerV1(db, orgId, id) : null;
-    return { d, archive };
+    return { d, archive, history: customerHistory(db, orgId, id) };
   };
 
   r.get('/customers/:id', (req, res) => {
-    const { d, archive } = loadDetail(req, res);
+    const { d, archive, history } = loadDetail(req, res);
     const scr = screeningTexts(db, tenantOf(res));
     const rsk = riskTexts(db, tenantOf(res));
-    res.json({ ...d, archive, screening: { enabled: scr.enabled, text: scr.textFor(d.row.customerId), note: SCREENING.note }, risk: { enabled: rsk.enabled, text: rsk.longFor(d.row.customerId), note: RISK.note } });
+    res.json({ ...d, archive, history, screening: { enabled: scr.enabled, text: scr.textFor(d.row.customerId), note: SCREENING.note }, risk: { enabled: rsk.enabled, text: rsk.longFor(d.row.customerId), note: RISK.note } });
   });
 
   r.get('/customers/:id/detail.xlsx', async (req, res) => {
-    const { d, archive } = loadDetail(req, res);
-    const body = await customerDetailXlsx(d, archive, meta(res), screeningTexts(db, tenantOf(res)).textFor(d.row.customerId), riskTexts(db, tenantOf(res)).longFor(d.row.customerId));
+    const { d, archive, history } = loadDetail(req, res);
+    const body = await customerDetailXlsx(d, archive, meta(res), screeningTexts(db, tenantOf(res)).textFor(d.row.customerId), riskTexts(db, tenantOf(res)).longFor(d.row.customerId), history);
     logExport(res, 'CUSTOMER_DETAIL', 'xlsx', { customerId: d.row.customerId });
     sendFile(res, XLSX, `${d.row.customerNumber}-detail-report.xlsx`, body);
   });
 
   r.get('/customers/:id/detail.pdf', async (req, res) => {
-    const { d, archive } = loadDetail(req, res);
-    const body = await customerDetailPdf(d, archive, meta(res), screeningTexts(db, tenantOf(res)).textFor(d.row.customerId), riskTexts(db, tenantOf(res)).longFor(d.row.customerId));
+    const { d, archive, history } = loadDetail(req, res);
+    const body = await customerDetailPdf(d, archive, meta(res), screeningTexts(db, tenantOf(res)).textFor(d.row.customerId), riskTexts(db, tenantOf(res)).longFor(d.row.customerId), history);
     logExport(res, 'CUSTOMER_DETAIL', 'pdf', { customerId: d.row.customerId });
     sendFile(res, 'application/pdf', `${d.row.customerNumber}-detail-report.pdf`, body);
   });

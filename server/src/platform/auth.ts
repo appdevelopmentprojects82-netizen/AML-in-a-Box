@@ -101,9 +101,21 @@ function setCookie(res: Response, token: string, secure: boolean, maxAgeSeconds:
   );
 }
 
-function userDto(db: Db, u: AuthUser) {
+/** A person who holds both the maker and the checker role works in one of them at a time (the other is switched off for the session). */
+export const PROFILE_ROLES = ['CDD_MAKER', 'CDD_CHECKER'];
+export const profilesOf = (roles: string[]) => PROFILE_ROLES.filter((r) => roles.includes(r));
+export function applyProfile(user: AuthUser, active: string | null): AuthUser {
+  const profiles = profilesOf(user.roles);
+  if (profiles.length < 2) return user;
+  const chosen = active && profiles.includes(active) ? active : profiles[0];
+  return { ...user, roles: user.roles.filter((r) => !PROFILE_ROLES.includes(r) || r === chosen) };
+}
+
+function userDto(db: Db, u: AuthUser, allRoles: string[] = u.roles) {
   const org = u.orgId ? one(db, 'SELECT name FROM organizations WHERE id = ?', u.orgId) : null;
-  return { ...u, orgName: org?.name ?? null, isMaster: u.roles.includes(MASTER_ROLE) };
+  const profiles = profilesOf(allRoles);
+  return { ...u, allRoles, profiles: profiles.length > 1 ? profiles : [], activeProfile: profiles.length > 1 ? profiles.find((p) => u.roles.includes(p)) ?? null : null,
+    orgName: org?.name ?? null, isMaster: u.roles.includes(MASTER_ROLE) };
 }
 
 // Simple in-memory brute-force throttle (per e-mail). Resets on restart; adequate for a local prototype.
@@ -148,7 +160,7 @@ export function publicAuthRoutes(deps: Deps): Router {
       audit(db, { orgId: row.org_id, actor: user, category: 'AUTH', action: 'LOGIN_SUCCESS', objectType: 'USER', objectId: row.id });
     });
     setCookie(res, token, deps.cookieSecure, SESSION_HOURS * 3600);
-    res.json({ user: userDto(db, user), csrfToken: csrf });
+    res.json({ user: userDto(db, applyProfile(user, null), user.roles), csrfToken: csrf });
   });
 
   return r;
@@ -181,8 +193,10 @@ export function authenticate(deps: Deps) {
       }
     }
     run(db, 'UPDATE sessions SET last_seen_at = ? WHERE id = ?', now(), s.id);
-    const user = loadUser(db, s.user_id)!;
+    const full = loadUser(db, s.user_id)!;
+    const user = applyProfile(full, s.active_role ?? null);
     res.locals.user = user;
+    res.locals.allRoles = full.roles;
     res.locals.session = s;
     if (user.mustChangePassword && !req.path.startsWith('/auth/')) {
       throw forbidden('You must change your temporary password first', 'PASSWORD_CHANGE_REQUIRED');
@@ -196,7 +210,19 @@ export function sessionAuthRoutes(deps: Deps): Router {
   const r = Router();
 
   r.get('/auth/me', (_req, res) => {
-    res.json({ user: userDto(db, currentUser(res)), csrfToken: res.locals.session.csrf_token });
+    res.json({ user: userDto(db, currentUser(res), res.locals.allRoles), csrfToken: res.locals.session.csrf_token });
+  });
+
+  // Switch between the maker and checker profiles for this session, when the firm admin has granted both.
+  r.post('/auth/switch-profile', (req, res) => {
+    const user = currentUser(res);
+    const profiles = profilesOf(res.locals.allRoles as string[]);
+    const role = typeof req.body?.role === 'string' ? req.body.role : '';
+    if (profiles.length < 2 || !profiles.includes(role)) throw bad('You do not have access to that profile');
+    run(db, 'UPDATE sessions SET active_role = ? WHERE id = ?', role, res.locals.session.id);
+    audit(db, { orgId: user.orgId, actor: user, category: 'AUTH', action: 'PROFILE_SWITCHED', objectType: 'USER', objectId: user.id, details: { to: role } });
+    const next = applyProfile(loadUser(db, user.id)!, role);
+    res.json({ user: userDto(db, next, res.locals.allRoles) });
   });
 
   r.post('/auth/logout', (_req, res) => {

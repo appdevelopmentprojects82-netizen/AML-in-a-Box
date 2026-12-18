@@ -18,7 +18,7 @@ const org = one(db, `SELECT id, name FROM organizations WHERE name LIKE 'Demo Re
 if (!org) { console.log('No demo firm found; run "npm run seed-demo" first.'); db.close(); process.exit(0); }
 
 tx(db, () => {
-  for (const m of ['M01', 'M02', 'M03', 'M04', 'M07', 'M09', 'M10', 'M13', 'M15', 'M16']) {
+  for (const m of ['M01', 'M02', 'M03', 'M04', 'M06', 'M07', 'M09', 'M10', 'M11', 'M13', 'M15', 'M16']) {
     if (!one(db, 'SELECT 1 AS x FROM entitlements WHERE org_id = ? AND module_id = ? AND enabled = 1', org.id, m)) setEntitlement(db, master, org.id, m, true, null);
   }
   for (const [type, name, def] of [['INDIVIDUAL', 'Individual customer (SYNTHETIC DEMO template)', DEMO_INDIVIDUAL], ['COMPANY', 'Company customer (SYNTHETIC DEMO template)', DEMO_COMPANY]] as const) {

@@ -1,0 +1,2156 @@
+{
+  "SAR": {
+    "name": "Suspicious Activity Report",
+    "sections": [
+      {
+        "title": "Reporting entity and case",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "case_id",
+            "label": "Internal case reference",
+            "type": "text"
+          },
+          {
+            "key": "report_date",
+            "label": "Report date",
+            "type": "date"
+          },
+          {
+            "key": "entity",
+            "label": "Registered business name",
+            "type": "text"
+          },
+          {
+            "key": "org_id",
+            "label": "goAML organisation ID",
+            "type": "text"
+          },
+          {
+            "key": "sector",
+            "label": "Sector and regulated activity",
+            "type": "text"
+          },
+          {
+            "key": "supervisor",
+            "label": "Supervisory authority",
+            "type": "text"
+          },
+          {
+            "key": "location",
+            "label": "Branch and reporting address",
+            "type": "text"
+          },
+          {
+            "key": "officer",
+            "label": "Reporting officer and role",
+            "type": "text"
+          },
+          {
+            "key": "contact",
+            "label": "Work email and telephone",
+            "type": "text"
+          },
+          {
+            "key": "indicator",
+            "label": "goAML reason codes and labels",
+            "type": "text"
+          },
+          {
+            "key": "linked",
+            "label": "Related filings, dates and reasons",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Parties and relationships  /  one record per party",
+        "repeat": "parties",
+        "fields": [
+          {
+            "key": "id",
+            "label": "Party reference and role",
+            "type": "text"
+          },
+          {
+            "key": "kind",
+            "label": "Individual, entity or arrangement",
+            "type": "text"
+          },
+          {
+            "key": "name",
+            "label": "Full legal name and aliases",
+            "type": "text"
+          },
+          {
+            "key": "birth_date",
+            "label": "Birth or incorporation date",
+            "type": "date"
+          },
+          {
+            "key": "country",
+            "label": "Nationality or registration country",
+            "type": "text"
+          },
+          {
+            "key": "document",
+            "label": "ID or licence type and number",
+            "type": "text"
+          },
+          {
+            "key": "issuer",
+            "label": "Issuing authority and country",
+            "type": "text"
+          },
+          {
+            "key": "expiry_date",
+            "label": "Document expiry date",
+            "type": "date"
+          },
+          {
+            "key": "address",
+            "label": "Address and contact details",
+            "type": "text"
+          },
+          {
+            "key": "business",
+            "label": "Occupation or business activity",
+            "type": "text"
+          },
+          {
+            "key": "ownership",
+            "label": "Owners, controllers and authority",
+            "type": "textarea"
+          },
+          {
+            "key": "links",
+            "label": "Links to other parties and roles",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Customer and review context",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "start_date",
+            "label": "Relationship start date",
+            "type": "date"
+          },
+          {
+            "key": "profile",
+            "label": "Expected activity and purpose",
+            "type": "textarea"
+          },
+          {
+            "key": "wealth",
+            "label": "Known wealth and funding sources",
+            "type": "textarea"
+          },
+          {
+            "key": "detected_at",
+            "label": "First detection, UAE time",
+            "type": "datetime"
+          },
+          {
+            "key": "trigger",
+            "label": "Alert source and initial concern",
+            "type": "textarea"
+          },
+          {
+            "key": "period",
+            "label": "Review period and scope",
+            "type": "text"
+          },
+          {
+            "key": "sector_facts",
+            "label": "Goods, property or service details",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Activity record  /  one per event",
+        "repeat": "events",
+        "fields": [
+          {
+            "key": "event_at",
+            "label": "Event date and time",
+            "type": "datetime"
+          },
+          {
+            "key": "refs",
+            "label": "Party references",
+            "type": "text"
+          },
+          {
+            "key": "place",
+            "label": "Location and channel",
+            "type": "text"
+          },
+          {
+            "key": "request",
+            "label": "Service or request",
+            "type": "textarea"
+          },
+          {
+            "key": "conduct",
+            "label": "Observed conduct or statements",
+            "type": "textarea"
+          },
+          {
+            "key": "outcome",
+            "label": "Outcome and reason",
+            "type": "textarea"
+          },
+          {
+            "key": "evidence",
+            "label": "Source document reference",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "title": "Verification",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "checks",
+            "label": "Enquiries, responses and gaps",
+            "type": "textarea"
+          },
+          {
+            "key": "variation",
+            "label": "Departure from expected activity",
+            "type": "textarea"
+          },
+          {
+            "key": "exposure",
+            "label": "Totals, frequency and cash locations",
+            "type": "textarea"
+          },
+          {
+            "key": "watch",
+            "label": "Sanctions or watchlist links",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Introduction",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "intro",
+            "label": "Purpose, subjects and concern",
+            "type": "textarea"
+          },
+          {
+            "key": "history",
+            "label": "Previous filings and list links",
+            "type": "textarea"
+          },
+          {
+            "key": "flags",
+            "label": "Principal warning signs",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Body",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "chronology",
+            "label": "Who did what, when and where",
+            "type": "textarea"
+          },
+          {
+            "key": "flow",
+            "label": "Funds, values, parties and links",
+            "type": "textarea"
+          },
+          {
+            "key": "method_summary",
+            "label": "Method and relevant statements",
+            "type": "textarea"
+          },
+          {
+            "key": "grounds",
+            "label": "Why suspicious and possible offence",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Conclusion",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "findings",
+            "label": "Findings and unresolved concerns",
+            "type": "textarea"
+          },
+          {
+            "key": "actions",
+            "label": "Measures taken and current status",
+            "type": "textarea"
+          },
+          {
+            "key": "authority",
+            "label": "Law enforcement involvement",
+            "type": "textarea"
+          },
+          {
+            "key": "followup",
+            "label": "Available records and contact point",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Supporting records  /  one per document",
+        "repeat": "documents",
+        "fields": [
+          {
+            "key": "ref",
+            "label": "Reference and filename",
+            "type": "text"
+          },
+          {
+            "key": "description",
+            "label": "Content and party or event link",
+            "type": "textarea"
+          },
+          {
+            "key": "status",
+            "label": "Attachment status or gap reason",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "title": "Internal control record  /  exclude from filing text",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "review",
+            "label": "Disclosure review and decision",
+            "type": "textarea"
+          },
+          {
+            "key": "reviewer",
+            "label": "Reviewer and date",
+            "type": "text"
+          },
+          {
+            "key": "workflow",
+            "label": "Workflow status and FIU reference",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "STR": {
+    "name": "Suspicious Transaction Report",
+    "sections": [
+      {
+        "title": "Reporting entity and case",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "case_id",
+            "label": "Internal case reference",
+            "type": "text"
+          },
+          {
+            "key": "report_date",
+            "label": "Report date",
+            "type": "date"
+          },
+          {
+            "key": "entity",
+            "label": "Registered business name",
+            "type": "text"
+          },
+          {
+            "key": "org_id",
+            "label": "goAML organisation ID",
+            "type": "text"
+          },
+          {
+            "key": "sector",
+            "label": "Sector and regulated activity",
+            "type": "text"
+          },
+          {
+            "key": "supervisor",
+            "label": "Supervisory authority",
+            "type": "text"
+          },
+          {
+            "key": "location",
+            "label": "Branch and reporting address",
+            "type": "text"
+          },
+          {
+            "key": "officer",
+            "label": "Reporting officer and role",
+            "type": "text"
+          },
+          {
+            "key": "contact",
+            "label": "Work email and telephone",
+            "type": "text"
+          },
+          {
+            "key": "indicator",
+            "label": "goAML reason codes and labels",
+            "type": "text"
+          },
+          {
+            "key": "linked",
+            "label": "Related filings, dates and reasons",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Parties and relationships  /  one record per party",
+        "repeat": "parties",
+        "fields": [
+          {
+            "key": "id",
+            "label": "Party reference and role",
+            "type": "text"
+          },
+          {
+            "key": "kind",
+            "label": "Individual, entity or arrangement",
+            "type": "text"
+          },
+          {
+            "key": "name",
+            "label": "Full legal name and aliases",
+            "type": "text"
+          },
+          {
+            "key": "birth_date",
+            "label": "Birth or incorporation date",
+            "type": "date"
+          },
+          {
+            "key": "country",
+            "label": "Nationality or registration country",
+            "type": "text"
+          },
+          {
+            "key": "document",
+            "label": "ID or licence type and number",
+            "type": "text"
+          },
+          {
+            "key": "issuer",
+            "label": "Issuing authority and country",
+            "type": "text"
+          },
+          {
+            "key": "expiry_date",
+            "label": "Document expiry date",
+            "type": "date"
+          },
+          {
+            "key": "address",
+            "label": "Address and contact details",
+            "type": "text"
+          },
+          {
+            "key": "business",
+            "label": "Occupation or business activity",
+            "type": "text"
+          },
+          {
+            "key": "ownership",
+            "label": "Owners, controllers and authority",
+            "type": "textarea"
+          },
+          {
+            "key": "links",
+            "label": "Links to other parties and roles",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Customer and review context",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "start_date",
+            "label": "Relationship start date",
+            "type": "date"
+          },
+          {
+            "key": "profile",
+            "label": "Expected activity and purpose",
+            "type": "textarea"
+          },
+          {
+            "key": "wealth",
+            "label": "Known wealth and funding sources",
+            "type": "textarea"
+          },
+          {
+            "key": "detected_at",
+            "label": "First detection, UAE time",
+            "type": "datetime"
+          },
+          {
+            "key": "trigger",
+            "label": "Alert source and initial concern",
+            "type": "textarea"
+          },
+          {
+            "key": "period",
+            "label": "Review period and scope",
+            "type": "text"
+          },
+          {
+            "key": "sector_facts",
+            "label": "Goods, property or service details",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Transaction record  /  one per movement",
+        "repeat": "transactions",
+        "fields": [
+          {
+            "key": "ref",
+            "label": "Transaction ID and status",
+            "type": "text"
+          },
+          {
+            "key": "event_at",
+            "label": "Transaction date and time",
+            "type": "datetime"
+          },
+          {
+            "key": "method",
+            "label": "Type, channel and location",
+            "type": "text"
+          },
+          {
+            "key": "origin",
+            "label": "Sender, address, account and bank",
+            "type": "textarea"
+          },
+          {
+            "key": "destination",
+            "label": "Recipient, address, account and bank",
+            "type": "textarea"
+          },
+          {
+            "key": "currency",
+            "label": "Currency code",
+            "type": "text"
+          },
+          {
+            "key": "amount",
+            "label": "Original amount",
+            "type": "decimal"
+          },
+          {
+            "key": "aed",
+            "label": "AED equivalent",
+            "type": "decimal"
+          },
+          {
+            "key": "purpose",
+            "label": "Stated purpose and evidence",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Verification",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "checks",
+            "label": "Enquiries, responses and gaps",
+            "type": "textarea"
+          },
+          {
+            "key": "variation",
+            "label": "Departure from expected activity",
+            "type": "textarea"
+          },
+          {
+            "key": "exposure",
+            "label": "Totals, frequency and cash locations",
+            "type": "textarea"
+          },
+          {
+            "key": "watch",
+            "label": "Sanctions or watchlist links",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Introduction",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "intro",
+            "label": "Purpose, subjects and concern",
+            "type": "textarea"
+          },
+          {
+            "key": "history",
+            "label": "Previous filings and list links",
+            "type": "textarea"
+          },
+          {
+            "key": "flags",
+            "label": "Principal warning signs",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Body",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "chronology",
+            "label": "Who did what, when and where",
+            "type": "textarea"
+          },
+          {
+            "key": "flow",
+            "label": "Funds, values, parties and links",
+            "type": "textarea"
+          },
+          {
+            "key": "method_summary",
+            "label": "Method and relevant statements",
+            "type": "textarea"
+          },
+          {
+            "key": "grounds",
+            "label": "Why suspicious and possible offence",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Conclusion",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "findings",
+            "label": "Findings and unresolved concerns",
+            "type": "textarea"
+          },
+          {
+            "key": "actions",
+            "label": "Measures taken and current status",
+            "type": "textarea"
+          },
+          {
+            "key": "authority",
+            "label": "Law enforcement involvement",
+            "type": "textarea"
+          },
+          {
+            "key": "followup",
+            "label": "Available records and contact point",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Supporting records  /  one per document",
+        "repeat": "documents",
+        "fields": [
+          {
+            "key": "ref",
+            "label": "Reference and filename",
+            "type": "text"
+          },
+          {
+            "key": "description",
+            "label": "Content and party or event link",
+            "type": "textarea"
+          },
+          {
+            "key": "status",
+            "label": "Attachment status or gap reason",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "title": "Internal control record  /  exclude from filing text",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "review",
+            "label": "Disclosure review and decision",
+            "type": "textarea"
+          },
+          {
+            "key": "reviewer",
+            "label": "Reviewer and date",
+            "type": "text"
+          },
+          {
+            "key": "workflow",
+            "label": "Workflow status and FIU reference",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "CNMR": {
+    "name": "Confirmed Name Match Report",
+    "sections": [
+      {
+        "title": "Reporting entity and case",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "case_id",
+            "label": "Internal case reference",
+            "type": "text"
+          },
+          {
+            "key": "report_date",
+            "label": "Report date",
+            "type": "date"
+          },
+          {
+            "key": "entity",
+            "label": "Registered business name",
+            "type": "text"
+          },
+          {
+            "key": "org_id",
+            "label": "goAML organisation ID",
+            "type": "text"
+          },
+          {
+            "key": "sector",
+            "label": "Sector and regulated activity",
+            "type": "text"
+          },
+          {
+            "key": "supervisor",
+            "label": "Supervisory authority",
+            "type": "text"
+          },
+          {
+            "key": "location",
+            "label": "Branch and reporting address",
+            "type": "text"
+          },
+          {
+            "key": "officer",
+            "label": "Reporting officer and role",
+            "type": "text"
+          },
+          {
+            "key": "contact",
+            "label": "Work email and telephone",
+            "type": "text"
+          },
+          {
+            "key": "indicator",
+            "label": "goAML reason codes and labels",
+            "type": "text"
+          },
+          {
+            "key": "linked",
+            "label": "Related filings, dates and reasons",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Parties and relationships  /  one record per party",
+        "repeat": "parties",
+        "fields": [
+          {
+            "key": "id",
+            "label": "Party reference and role",
+            "type": "text"
+          },
+          {
+            "key": "kind",
+            "label": "Individual, entity or arrangement",
+            "type": "text"
+          },
+          {
+            "key": "name",
+            "label": "Full legal name and aliases",
+            "type": "text"
+          },
+          {
+            "key": "birth_date",
+            "label": "Birth or incorporation date",
+            "type": "date"
+          },
+          {
+            "key": "country",
+            "label": "Nationality or registration country",
+            "type": "text"
+          },
+          {
+            "key": "document",
+            "label": "ID or licence type and number",
+            "type": "text"
+          },
+          {
+            "key": "issuer",
+            "label": "Issuing authority and country",
+            "type": "text"
+          },
+          {
+            "key": "expiry_date",
+            "label": "Document expiry date",
+            "type": "date"
+          },
+          {
+            "key": "address",
+            "label": "Address and contact details",
+            "type": "text"
+          },
+          {
+            "key": "business",
+            "label": "Occupation or business activity",
+            "type": "text"
+          },
+          {
+            "key": "ownership",
+            "label": "Owners, controllers and authority",
+            "type": "textarea"
+          },
+          {
+            "key": "links",
+            "label": "Links to other parties and roles",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Screening record",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "detected_at",
+            "label": "Detection date and time",
+            "type": "datetime"
+          },
+          {
+            "key": "channel",
+            "label": "Screening event and source",
+            "type": "text"
+          },
+          {
+            "key": "subject",
+            "label": "Matched party reference",
+            "type": "text"
+          },
+          {
+            "key": "list_name",
+            "label": "UN or UAE list and programme",
+            "type": "text"
+          },
+          {
+            "key": "list_id",
+            "label": "List reference number",
+            "type": "text"
+          },
+          {
+            "key": "designation_date",
+            "label": "Designation date",
+            "type": "date"
+          },
+          {
+            "key": "listed_name",
+            "label": "Listed name and aliases",
+            "type": "text"
+          },
+          {
+            "key": "version",
+            "label": "List version and source link",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "title": "Identifier comparison  /  one per attribute",
+        "repeat": "checks",
+        "fields": [
+          {
+            "key": "attribute",
+            "label": "Identifier or ownership link",
+            "type": "text"
+          },
+          {
+            "key": "listed",
+            "label": "Listed value",
+            "type": "text"
+          },
+          {
+            "key": "observed",
+            "label": "Observed value",
+            "type": "text"
+          },
+          {
+            "key": "result",
+            "label": "Match, difference or unknown",
+            "type": "text"
+          },
+          {
+            "key": "proof",
+            "label": "Evidence and significance",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Determination",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "investigation",
+            "label": "Verification steps and results",
+            "type": "textarea"
+          },
+          {
+            "key": "control",
+            "label": "Direct or indirect control analysis",
+            "type": "textarea"
+          },
+          {
+            "key": "gaps",
+            "label": "Missing or conflicting information",
+            "type": "textarea"
+          },
+          {
+            "key": "decision",
+            "label": "Basis for confirmed identity",
+            "type": "textarea"
+          },
+          {
+            "key": "decided_at",
+            "label": "Assessment date and time",
+            "type": "datetime"
+          }
+        ]
+      },
+      {
+        "title": "Exposure  /  one per asset, transaction or service",
+        "repeat": "exposures",
+        "fields": [
+          {
+            "key": "subject",
+            "label": "Party and ownership reference",
+            "type": "text"
+          },
+          {
+            "key": "item",
+            "label": "Asset, transaction or service",
+            "type": "textarea"
+          },
+          {
+            "key": "ref",
+            "label": "Location and record number",
+            "type": "text"
+          },
+          {
+            "key": "currency",
+            "label": "Currency code",
+            "type": "text"
+          },
+          {
+            "key": "amount",
+            "label": "Value frozen in original currency",
+            "type": "decimal"
+          },
+          {
+            "key": "aed",
+            "label": "AED equivalent",
+            "type": "decimal"
+          },
+          {
+            "key": "quantity",
+            "label": "Quantity and valuation basis",
+            "type": "text"
+          },
+          {
+            "key": "measure",
+            "label": "Action or rejected service details",
+            "type": "textarea"
+          },
+          {
+            "key": "action_at",
+            "label": "Action date and time",
+            "type": "datetime"
+          },
+          {
+            "key": "proof",
+            "label": "Documentary proof reference",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "title": "Report description",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "status",
+            "label": "Current holdings or no funds held",
+            "type": "textarea"
+          },
+          {
+            "key": "history",
+            "label": "Five-year history and closed records",
+            "type": "textarea"
+          },
+          {
+            "key": "summary",
+            "label": "Identity, match basis and measures",
+            "type": "textarea"
+          },
+          {
+            "key": "totals",
+            "label": "Totals by currency and asset type",
+            "type": "textarea"
+          },
+          {
+            "key": "response",
+            "label": "EOCN direction and follow-up reference",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Supporting records  /  one per document",
+        "repeat": "documents",
+        "fields": [
+          {
+            "key": "ref",
+            "label": "Reference and filename",
+            "type": "text"
+          },
+          {
+            "key": "description",
+            "label": "Content and party or event link",
+            "type": "textarea"
+          },
+          {
+            "key": "status",
+            "label": "Attachment status or gap reason",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "title": "Internal control record  /  exclude from filing text",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "review",
+            "label": "Disclosure review and decision",
+            "type": "textarea"
+          },
+          {
+            "key": "reviewer",
+            "label": "Reviewer and date",
+            "type": "text"
+          },
+          {
+            "key": "workflow",
+            "label": "Workflow status and FIU reference",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "PNMR": {
+    "name": "Partial Name Match Report",
+    "sections": [
+      {
+        "title": "Reporting entity and case",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "case_id",
+            "label": "Internal case reference",
+            "type": "text"
+          },
+          {
+            "key": "report_date",
+            "label": "Report date",
+            "type": "date"
+          },
+          {
+            "key": "entity",
+            "label": "Registered business name",
+            "type": "text"
+          },
+          {
+            "key": "org_id",
+            "label": "goAML organisation ID",
+            "type": "text"
+          },
+          {
+            "key": "sector",
+            "label": "Sector and regulated activity",
+            "type": "text"
+          },
+          {
+            "key": "supervisor",
+            "label": "Supervisory authority",
+            "type": "text"
+          },
+          {
+            "key": "location",
+            "label": "Branch and reporting address",
+            "type": "text"
+          },
+          {
+            "key": "officer",
+            "label": "Reporting officer and role",
+            "type": "text"
+          },
+          {
+            "key": "contact",
+            "label": "Work email and telephone",
+            "type": "text"
+          },
+          {
+            "key": "indicator",
+            "label": "goAML reason codes and labels",
+            "type": "text"
+          },
+          {
+            "key": "linked",
+            "label": "Related filings, dates and reasons",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Parties and relationships  /  one record per party",
+        "repeat": "parties",
+        "fields": [
+          {
+            "key": "id",
+            "label": "Party reference and role",
+            "type": "text"
+          },
+          {
+            "key": "kind",
+            "label": "Individual, entity or arrangement",
+            "type": "text"
+          },
+          {
+            "key": "name",
+            "label": "Full legal name and aliases",
+            "type": "text"
+          },
+          {
+            "key": "birth_date",
+            "label": "Birth or incorporation date",
+            "type": "date"
+          },
+          {
+            "key": "country",
+            "label": "Nationality or registration country",
+            "type": "text"
+          },
+          {
+            "key": "document",
+            "label": "ID or licence type and number",
+            "type": "text"
+          },
+          {
+            "key": "issuer",
+            "label": "Issuing authority and country",
+            "type": "text"
+          },
+          {
+            "key": "expiry_date",
+            "label": "Document expiry date",
+            "type": "date"
+          },
+          {
+            "key": "address",
+            "label": "Address and contact details",
+            "type": "text"
+          },
+          {
+            "key": "business",
+            "label": "Occupation or business activity",
+            "type": "text"
+          },
+          {
+            "key": "ownership",
+            "label": "Owners, controllers and authority",
+            "type": "textarea"
+          },
+          {
+            "key": "links",
+            "label": "Links to other parties and roles",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Screening record",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "detected_at",
+            "label": "Detection date and time",
+            "type": "datetime"
+          },
+          {
+            "key": "channel",
+            "label": "Screening event and source",
+            "type": "text"
+          },
+          {
+            "key": "subject",
+            "label": "Matched party reference",
+            "type": "text"
+          },
+          {
+            "key": "list_name",
+            "label": "UN or UAE list and programme",
+            "type": "text"
+          },
+          {
+            "key": "list_id",
+            "label": "List reference number",
+            "type": "text"
+          },
+          {
+            "key": "designation_date",
+            "label": "Designation date",
+            "type": "date"
+          },
+          {
+            "key": "listed_name",
+            "label": "Listed name and aliases",
+            "type": "text"
+          },
+          {
+            "key": "version",
+            "label": "List version and source link",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "title": "Identifier comparison  /  one per attribute",
+        "repeat": "checks",
+        "fields": [
+          {
+            "key": "attribute",
+            "label": "Identifier or ownership link",
+            "type": "text"
+          },
+          {
+            "key": "listed",
+            "label": "Listed value",
+            "type": "text"
+          },
+          {
+            "key": "observed",
+            "label": "Observed value",
+            "type": "text"
+          },
+          {
+            "key": "result",
+            "label": "Match, difference or unknown",
+            "type": "text"
+          },
+          {
+            "key": "proof",
+            "label": "Evidence and significance",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Determination",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "investigation",
+            "label": "Verification steps and results",
+            "type": "textarea"
+          },
+          {
+            "key": "control",
+            "label": "Direct or indirect control analysis",
+            "type": "textarea"
+          },
+          {
+            "key": "gaps",
+            "label": "Missing or conflicting information",
+            "type": "textarea"
+          },
+          {
+            "key": "decision",
+            "label": "Why the match remains unresolved",
+            "type": "textarea"
+          },
+          {
+            "key": "decided_at",
+            "label": "Assessment date and time",
+            "type": "datetime"
+          }
+        ]
+      },
+      {
+        "title": "Exposure  /  one per asset, transaction or service",
+        "repeat": "exposures",
+        "fields": [
+          {
+            "key": "subject",
+            "label": "Party and ownership reference",
+            "type": "text"
+          },
+          {
+            "key": "item",
+            "label": "Asset, transaction or service",
+            "type": "textarea"
+          },
+          {
+            "key": "ref",
+            "label": "Location and record number",
+            "type": "text"
+          },
+          {
+            "key": "currency",
+            "label": "Currency code",
+            "type": "text"
+          },
+          {
+            "key": "amount",
+            "label": "Value suspended in original currency",
+            "type": "decimal"
+          },
+          {
+            "key": "aed",
+            "label": "AED equivalent",
+            "type": "decimal"
+          },
+          {
+            "key": "quantity",
+            "label": "Quantity and valuation basis",
+            "type": "text"
+          },
+          {
+            "key": "measure",
+            "label": "Action or rejected service details",
+            "type": "textarea"
+          },
+          {
+            "key": "action_at",
+            "label": "Action date and time",
+            "type": "datetime"
+          },
+          {
+            "key": "proof",
+            "label": "Documentary proof reference",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "title": "Report description",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "status",
+            "label": "Current holdings or no funds held",
+            "type": "textarea"
+          },
+          {
+            "key": "history",
+            "label": "Five-year history and closed records",
+            "type": "textarea"
+          },
+          {
+            "key": "summary",
+            "label": "Identity, match basis and measures",
+            "type": "textarea"
+          },
+          {
+            "key": "totals",
+            "label": "Totals by currency and asset type",
+            "type": "textarea"
+          },
+          {
+            "key": "response",
+            "label": "EOCN direction and follow-up reference",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Supporting records  /  one per document",
+        "repeat": "documents",
+        "fields": [
+          {
+            "key": "ref",
+            "label": "Reference and filename",
+            "type": "text"
+          },
+          {
+            "key": "description",
+            "label": "Content and party or event link",
+            "type": "textarea"
+          },
+          {
+            "key": "status",
+            "label": "Attachment status or gap reason",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "title": "Internal control record  /  exclude from filing text",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "review",
+            "label": "Disclosure review and decision",
+            "type": "textarea"
+          },
+          {
+            "key": "reviewer",
+            "label": "Reviewer and date",
+            "type": "text"
+          },
+          {
+            "key": "workflow",
+            "label": "Workflow status and FIU reference",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "DPMSR": {
+    "name": "Dealers in Precious Metals and Stones Report",
+    "sections": [
+      {
+        "title": "Reporting entity and case",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "case_id",
+            "label": "Internal case reference",
+            "type": "text"
+          },
+          {
+            "key": "report_date",
+            "label": "Report date",
+            "type": "date"
+          },
+          {
+            "key": "entity",
+            "label": "Registered business name",
+            "type": "text"
+          },
+          {
+            "key": "org_id",
+            "label": "goAML organisation ID",
+            "type": "text"
+          },
+          {
+            "key": "sector",
+            "label": "Sector and regulated activity",
+            "type": "text"
+          },
+          {
+            "key": "supervisor",
+            "label": "Supervisory authority",
+            "type": "text"
+          },
+          {
+            "key": "location",
+            "label": "Branch and reporting address",
+            "type": "text"
+          },
+          {
+            "key": "officer",
+            "label": "Reporting officer and role",
+            "type": "text"
+          },
+          {
+            "key": "contact",
+            "label": "Work email and telephone",
+            "type": "text"
+          },
+          {
+            "key": "indicator",
+            "label": "goAML reason codes and labels",
+            "type": "text"
+          },
+          {
+            "key": "linked",
+            "label": "Related filings, dates and reasons",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Parties and relationships  /  one record per party",
+        "repeat": "parties",
+        "fields": [
+          {
+            "key": "id",
+            "label": "Party reference and role",
+            "type": "text"
+          },
+          {
+            "key": "kind",
+            "label": "Individual, entity or arrangement",
+            "type": "text"
+          },
+          {
+            "key": "name",
+            "label": "Full legal name and aliases",
+            "type": "text"
+          },
+          {
+            "key": "birth_date",
+            "label": "Birth or incorporation date",
+            "type": "date"
+          },
+          {
+            "key": "country",
+            "label": "Nationality or registration country",
+            "type": "text"
+          },
+          {
+            "key": "document",
+            "label": "ID or licence type and number",
+            "type": "text"
+          },
+          {
+            "key": "issuer",
+            "label": "Issuing authority and country",
+            "type": "text"
+          },
+          {
+            "key": "expiry_date",
+            "label": "Document expiry date",
+            "type": "date"
+          },
+          {
+            "key": "address",
+            "label": "Address and contact details",
+            "type": "text"
+          },
+          {
+            "key": "business",
+            "label": "Occupation or business activity",
+            "type": "text"
+          },
+          {
+            "key": "ownership",
+            "label": "Owners, controllers and authority",
+            "type": "textarea"
+          },
+          {
+            "key": "links",
+            "label": "Links to other parties and roles",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Trade details  /  one per invoice or item",
+        "repeat": "items",
+        "fields": [
+          {
+            "key": "ref",
+            "label": "Invoice and line reference",
+            "type": "text"
+          },
+          {
+            "key": "trade_date",
+            "label": "Trade date",
+            "type": "date"
+          },
+          {
+            "key": "direction",
+            "label": "Purchase or sale and party IDs",
+            "type": "text"
+          },
+          {
+            "key": "goods",
+            "label": "Metal or stone and description",
+            "type": "text"
+          },
+          {
+            "key": "purity",
+            "label": "Purity, grade or certificate",
+            "type": "text"
+          },
+          {
+            "key": "weight",
+            "label": "Weight, unit and quantity",
+            "type": "text"
+          },
+          {
+            "key": "price_aed",
+            "label": "Line value in AED",
+            "type": "decimal"
+          },
+          {
+            "key": "delivery",
+            "label": "Origin and delivery details",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "title": "Payments  /  one per instalment",
+        "repeat": "payments",
+        "fields": [
+          {
+            "key": "ref",
+            "label": "Receipt or transfer reference",
+            "type": "text"
+          },
+          {
+            "key": "event_at",
+            "label": "Payment date and time",
+            "type": "datetime"
+          },
+          {
+            "key": "payer",
+            "label": "Payer and source account",
+            "type": "text"
+          },
+          {
+            "key": "payee",
+            "label": "Payee and destination account",
+            "type": "text"
+          },
+          {
+            "key": "method",
+            "label": "Method and location",
+            "type": "text"
+          },
+          {
+            "key": "currency",
+            "label": "Currency or asset code",
+            "type": "text"
+          },
+          {
+            "key": "amount",
+            "label": "Amount in original units",
+            "type": "decimal"
+          },
+          {
+            "key": "rate",
+            "label": "AED per unit",
+            "type": "decimal"
+          },
+          {
+            "key": "source",
+            "label": "Rate source and date",
+            "type": "text"
+          },
+          {
+            "key": "aed",
+            "label": "Payment value in AED",
+            "type": "decimal"
+          },
+          {
+            "key": "link",
+            "label": "Deal link and third-party explanation",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Counterparty and settlement",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "party_type",
+            "label": "Individual or entity",
+            "type": "text"
+          },
+          {
+            "key": "residence",
+            "label": "Residence status and country",
+            "type": "text"
+          },
+          {
+            "key": "cash_aed",
+            "label": "Aggregate cash in AED",
+            "type": "decimal"
+          },
+          {
+            "key": "wire",
+            "label": "Wire transfer total in AED",
+            "type": "text"
+          },
+          {
+            "key": "total_aed",
+            "label": "Total settlement in AED",
+            "type": "decimal"
+          },
+          {
+            "key": "aggregation",
+            "label": "Linked payment assessment",
+            "type": "textarea"
+          },
+          {
+            "key": "basis",
+            "label": "Applicable rule and threshold test",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Description for goAML",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "summary",
+            "label": "Parties, roles and underlying deal",
+            "type": "textarea"
+          },
+          {
+            "key": "timeline",
+            "label": "Chronology and payment trail",
+            "type": "textarea"
+          },
+          {
+            "key": "verification",
+            "label": "Identification and documents checked",
+            "type": "textarea"
+          },
+          {
+            "key": "gaps",
+            "label": "Discrepancies and missing evidence",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Supporting records  /  one per document",
+        "repeat": "documents",
+        "fields": [
+          {
+            "key": "ref",
+            "label": "Reference and filename",
+            "type": "text"
+          },
+          {
+            "key": "description",
+            "label": "Content and party or event link",
+            "type": "textarea"
+          },
+          {
+            "key": "status",
+            "label": "Attachment status or gap reason",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "title": "Internal control record  /  exclude from filing text",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "review",
+            "label": "Disclosure review and decision",
+            "type": "textarea"
+          },
+          {
+            "key": "reviewer",
+            "label": "Reviewer and date",
+            "type": "text"
+          },
+          {
+            "key": "workflow",
+            "label": "Workflow status and FIU reference",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  "REAR": {
+    "name": "Real Estate Activity Report",
+    "sections": [
+      {
+        "title": "Reporting entity and case",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "case_id",
+            "label": "Internal case reference",
+            "type": "text"
+          },
+          {
+            "key": "report_date",
+            "label": "Report date",
+            "type": "date"
+          },
+          {
+            "key": "entity",
+            "label": "Registered business name",
+            "type": "text"
+          },
+          {
+            "key": "org_id",
+            "label": "goAML organisation ID",
+            "type": "text"
+          },
+          {
+            "key": "sector",
+            "label": "Sector and regulated activity",
+            "type": "text"
+          },
+          {
+            "key": "supervisor",
+            "label": "Supervisory authority",
+            "type": "text"
+          },
+          {
+            "key": "location",
+            "label": "Branch and reporting address",
+            "type": "text"
+          },
+          {
+            "key": "officer",
+            "label": "Reporting officer and role",
+            "type": "text"
+          },
+          {
+            "key": "contact",
+            "label": "Work email and telephone",
+            "type": "text"
+          },
+          {
+            "key": "indicator",
+            "label": "goAML reason codes and labels",
+            "type": "text"
+          },
+          {
+            "key": "linked",
+            "label": "Related filings, dates and reasons",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Parties and relationships  /  one record per party",
+        "repeat": "parties",
+        "fields": [
+          {
+            "key": "id",
+            "label": "Party reference and role",
+            "type": "text"
+          },
+          {
+            "key": "kind",
+            "label": "Individual, entity or arrangement",
+            "type": "text"
+          },
+          {
+            "key": "name",
+            "label": "Full legal name and aliases",
+            "type": "text"
+          },
+          {
+            "key": "birth_date",
+            "label": "Birth or incorporation date",
+            "type": "date"
+          },
+          {
+            "key": "country",
+            "label": "Nationality or registration country",
+            "type": "text"
+          },
+          {
+            "key": "document",
+            "label": "ID or licence type and number",
+            "type": "text"
+          },
+          {
+            "key": "issuer",
+            "label": "Issuing authority and country",
+            "type": "text"
+          },
+          {
+            "key": "expiry_date",
+            "label": "Document expiry date",
+            "type": "date"
+          },
+          {
+            "key": "address",
+            "label": "Address and contact details",
+            "type": "text"
+          },
+          {
+            "key": "business",
+            "label": "Occupation or business activity",
+            "type": "text"
+          },
+          {
+            "key": "ownership",
+            "label": "Owners, controllers and authority",
+            "type": "textarea"
+          },
+          {
+            "key": "links",
+            "label": "Links to other parties and roles",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Freehold purchase or sale",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "property",
+            "label": "Property type and freehold status",
+            "type": "text"
+          },
+          {
+            "key": "address",
+            "label": "Emirate, project and unit address",
+            "type": "text"
+          },
+          {
+            "key": "deed",
+            "label": "Plot and title deed references",
+            "type": "text"
+          },
+          {
+            "key": "contract",
+            "label": "Contract reference and status",
+            "type": "text"
+          },
+          {
+            "key": "trade_date",
+            "label": "Agreement date",
+            "type": "date"
+          },
+          {
+            "key": "participants",
+            "label": "Buyer, seller and agent IDs",
+            "type": "text"
+          },
+          {
+            "key": "price_aed",
+            "label": "Total consideration in AED",
+            "type": "decimal"
+          },
+          {
+            "key": "finance",
+            "label": "Mortgage and financing details",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "title": "Payments  /  one per instalment",
+        "repeat": "payments",
+        "fields": [
+          {
+            "key": "ref",
+            "label": "Receipt or transfer reference",
+            "type": "text"
+          },
+          {
+            "key": "event_at",
+            "label": "Payment date and time",
+            "type": "datetime"
+          },
+          {
+            "key": "payer",
+            "label": "Payer and source account",
+            "type": "text"
+          },
+          {
+            "key": "payee",
+            "label": "Payee and destination account",
+            "type": "text"
+          },
+          {
+            "key": "method",
+            "label": "Method and location",
+            "type": "text"
+          },
+          {
+            "key": "currency",
+            "label": "Currency or asset code",
+            "type": "text"
+          },
+          {
+            "key": "amount",
+            "label": "Amount in original units",
+            "type": "decimal"
+          },
+          {
+            "key": "rate",
+            "label": "AED per unit",
+            "type": "decimal"
+          },
+          {
+            "key": "source",
+            "label": "Rate source and date",
+            "type": "text"
+          },
+          {
+            "key": "aed",
+            "label": "Payment value in AED",
+            "type": "decimal"
+          },
+          {
+            "key": "link",
+            "label": "Deal link and third-party explanation",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Payment route assessment",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "cash_aed",
+            "label": "Aggregate cash in AED",
+            "type": "decimal"
+          },
+          {
+            "key": "total_aed",
+            "label": "Total settlement in AED",
+            "type": "decimal"
+          },
+          {
+            "key": "aggregation",
+            "label": "Linked cash payment assessment",
+            "type": "textarea"
+          },
+          {
+            "key": "virtual",
+            "label": "Direct virtual asset payment",
+            "type": "textarea"
+          },
+          {
+            "key": "converted",
+            "label": "Conversion to or from virtual assets",
+            "type": "textarea"
+          },
+          {
+            "key": "trace",
+            "label": "Wallets, transaction IDs and provider",
+            "type": "textarea"
+          },
+          {
+            "key": "basis",
+            "label": "Applicable reporting trigger",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Description for goAML",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "summary",
+            "label": "Parties, roles and underlying deal",
+            "type": "textarea"
+          },
+          {
+            "key": "timeline",
+            "label": "Chronology and payment trail",
+            "type": "textarea"
+          },
+          {
+            "key": "verification",
+            "label": "Identification and documents checked",
+            "type": "textarea"
+          },
+          {
+            "key": "gaps",
+            "label": "Discrepancies and missing evidence",
+            "type": "textarea"
+          }
+        ]
+      },
+      {
+        "title": "Supporting records  /  one per document",
+        "repeat": "documents",
+        "fields": [
+          {
+            "key": "ref",
+            "label": "Reference and filename",
+            "type": "text"
+          },
+          {
+            "key": "description",
+            "label": "Content and party or event link",
+            "type": "textarea"
+          },
+          {
+            "key": "status",
+            "label": "Attachment status or gap reason",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "title": "Internal control record  /  exclude from filing text",
+        "repeat": "",
+        "fields": [
+          {
+            "key": "review",
+            "label": "Disclosure review and decision",
+            "type": "textarea"
+          },
+          {
+            "key": "reviewer",
+            "label": "Reviewer and date",
+            "type": "text"
+          },
+          {
+            "key": "workflow",
+            "label": "Workflow status and FIU reference",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  }
+}

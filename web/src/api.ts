@@ -35,6 +35,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown)
 export interface Me {
   id: string; email: string; displayName: string; roles: string[];
   orgId: string | null; orgName: string | null; isMaster: boolean; mustChangePassword: boolean;
+  allRoles?: string[]; profiles?: string[]; activeProfile?: string | null;
 }
 export interface Meta {
   countries: string[]; fieldTypes: string[]; sectors: string[]; jurisdictions: string[];

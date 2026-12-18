@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, api, fmt, label } from '../api';
 import type { TemplateDefinition } from '../api';
 import { ErrorNote, useSession } from '../App';
@@ -26,6 +26,7 @@ function partiesOf(def: TemplateDefinition, answers: Answers) {
 
 export function CddDetail() {
   const { id } = useParams();
+  const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const revisionId = params.get('revisionId');
   const { meta, modules, me } = useSession();
@@ -73,7 +74,7 @@ export function CddDetail() {
     } catch (e) { fail(e); return null; }
   };
 
-  if (!d) return error ? <><ErrorNote error={error} /><Link to="/cdd">Back to Onboarding</Link></> : <div className="muted">Loading…</div>;
+  if (!d) return error ? <><ErrorNote error={error} /><Link to="/queue">Back to My queue</Link></> : <div className="muted">Loading…</div>;
 
   const { customer: c, revision: rev, permissions: p } = d;
   const def: TemplateDefinition = rev.template.definition;
@@ -85,6 +86,10 @@ export function CddDetail() {
   const catLabel = (cid: string) => def.documentCategories.find((x) => x.id === cid)?.label ?? cid;
   const partyName = (ref: string | null) => (ref ? partiesOf(def, rev.answers).find((x) => x.ref === ref)?.name ?? 'Removed party' : '—');
 
+  const deleteDraft = async () => {
+    if (!window.confirm(`Delete draft ${c.customerNumber} permanently? The details and every document attached to it are removed and cannot be recovered.`)) return;
+    try { await api('DELETE', base); nav('/queue'); } catch (e) { fail(e); }
+  };
   const saveDraft = () => run(() => api('PATCH', `${base}/draft`, { answers, expectedRowVersion: c.rowVersion }), 'Draft saved.');
   const submit = async () => {
     let rowVersion = c.rowVersion;
@@ -177,7 +182,7 @@ export function CddDetail() {
     <>
       <div className="head">
         <div>
-          <div className="crumbs"><Link to="/cdd">Onboarding</Link> /</div>
+          <div className="crumbs"><Link to="/queue">My queue</Link> · <Link to="/cdd-dashboard">Onboarding dashboard</Link> /</div>
           <h1>{c.customerNumber}{c.displayLabel ? ` · ${c.displayLabel}` : ''}</h1>
           <span className={`badge ${c.status}`}>{label(c.status)}</span>{' '}
           <span className="muted">{label(c.customerType)} · revision {rev.revisionNo}{rev.isCurrent ? '' : ' (earlier revision, read-only)'} · {rev.template.name} v{rev.template.version}</span>
@@ -185,6 +190,7 @@ export function CddDetail() {
         <div className="row">
           {editing && <button onClick={saveDraft} disabled={!dirty}>Save draft</button>}
           {p.canExportPdf && <a className="btn" href={`/api/v1${base}/export.pdf${rev.isCurrent ? '' : `?revisionId=${rev.id}`}`}>Download as PDF</a>}
+          {p.canDelete && <button className="danger" onClick={deleteDraft}>Delete draft</button>}
           {p.canAmend && rev.isCurrent && <button onClick={() => window.confirm('Start an amendment? A new draft revision is created; the approved snapshot stays in force until the amendment is approved.') && run(() => api('POST', `${base}/amend`, {}), 'Amendment draft created.')}>Start amendment</button>}
         </div>
       </div>
