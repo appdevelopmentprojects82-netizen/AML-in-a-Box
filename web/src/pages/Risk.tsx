@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { api, countryName, fmt, label } from '../api';
+import { CURRENCIES, api, countryName, fmt, label } from '../api';
+import { CreateCddButton } from '../components/CreateCddButton';
+import type { PrefillParty } from '../components/CreateCddButton';
 import { ErrorNote, useSession } from '../App';
 
 export const RISK_ROLES = ['CDD_MAKER', 'CDD_CHECKER', 'BUSINESS_HEAD', 'COMPLIANCE_OFFICER', 'READ_ONLY_AUDITOR'];
@@ -12,6 +14,123 @@ const TRIGGER_TEXT: Record<string, string> = { AUTO_ON_SUBMISSION: 'Automaticall
 export const RatingBadge = ({ r }: { r: string | null }) => (r ? <span className={`badge ${RATING_BADGE[r]}`} style={r === 'PROHIBITED' ? { background: '#3b0a0a', color: '#fff' } : undefined}>{RATING_TEXT[r]}</span> : <span className="muted">—</span>);
 
 const SECTION_NOTE = 'Four ratings only: Low, Medium, High, Restricted. Section 1 looks at nationality, country of residence, source of income (salaried is low; self-employed from a high-risk country is high), mode of payment, currency and the country risk table. Section 2 holds the policy overrides: sanctioned countries (Iran, Syria and North Korea one level higher), restricted currencies, sanctioned banks, sanctioned regions of Ukraine, owners from sanctioned countries (resident in the UAE: Medium; non-resident elsewhere: High; living in a sanctioned country: Restricted), PEP, adverse news and a true screening match. The overall rating is the higher of the two sections, with Restricted always winning. Every step is explained. A rating is a policy classification, not a prediction.';
+
+const PAY_MODES: [string, string][] = [['bank_transfer', 'Bank transfer'], ['cheque', 'Cheque'], ['card', 'Card'], ['cash', 'Cash'], ['virtual_asset', 'Virtual asset (crypto)'], ['other', 'Other']];
+type Tri = '' | 'yes' | 'no';
+const triValue = (t: Tri): boolean | undefined => (t === 'yes' ? true : t === 'no' ? false : undefined);
+
+/** Quick risk check: only the answers that drive the rating, no customer record and no screening. Nothing is saved. */
+function QuickRiskCheck() {
+  const { meta } = useSession();
+  const [f, setF] = useState({ customerType: 'INDIVIDUAL', nationality: '', residence: '', incomeType: 'salaried', paymentMode: 'bank_transfer', currency: 'AED', originBank: '', originCountry: '', pep: '' as Tri, sanctionedFlows: '' as Tri, adverseNews: '' as Tri, cashUse: '' as Tri, sanctionedRegion: '' as Tri });
+  const [owners, setOwners] = useState([{ name: '', nationality: '', residence: '', percent: '' }]);
+  const [res, setRes] = useState<any>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const countries = [...meta.countries].sort((a, b) => countryName(a).localeCompare(countryName(b)));
+  const company = f.customerType === 'COMPANY';
+  const set = (k: string, v: string) => { setF({ ...f, [k]: v }); setRes(null); };
+  const country = (value: string, on: (v: string) => void) => (
+    <select value={value} onChange={(e) => on(e.target.value)} required><option value="">Select…</option>{countries.map((c) => <option key={c} value={c}>{countryName(c)}</option>)}</select>
+  );
+  const body = () => ({
+    customerType: f.customerType, nationality: f.nationality, residence: f.residence, paymentMode: f.paymentMode, currency: f.currency,
+    ...(company ? {} : { incomeType: f.incomeType }),
+    ...(f.originBank.trim() ? { originBank: f.originBank.trim() } : {}), ...(f.originCountry ? { originCountry: f.originCountry } : {}),
+    ...Object.fromEntries((['pep', 'sanctionedFlows', 'adverseNews', 'cashUse', 'sanctionedRegion'] as const).map((k) => [k, triValue(f[k])]).filter(([, v]) => v !== undefined)),
+    ...(company ? { parties: owners.filter((o) => o.name.trim() || o.nationality || o.residence).map((o) => ({ name: o.name, nationality: o.nationality, residence: o.residence, percent: o.percent === '' ? null : Number(o.percent) })) } : {}),
+  });
+  const run = async (e: React.FormEvent) => {
+    e.preventDefault(); setError(null); setBusy(true);
+    try { setRes(await api('POST', '/firm/risk/quick-check', body())); } catch (err) { setError(err); setRes(null); } finally { setBusy(false); }
+  };
+  const cddFields = (): Record<string, string | boolean> => ({
+    NATIONALITY: f.nationality, RESIDENCE_COUNTRY: f.residence, PAYMENT_MODE: f.paymentMode, CURRENCY: f.currency,
+    ...(company ? {} : { INCOME_TYPE: f.incomeType }),
+    ...(f.originBank.trim() ? { ORIGIN_BANK: f.originBank.trim() } : {}), ...(f.originCountry ? { ORIGIN_COUNTRY: f.originCountry } : {}),
+    ...(triValue(f.pep) !== undefined ? { PEP: triValue(f.pep)! } : {}), ...(triValue(f.sanctionedFlows) !== undefined ? { SANCTIONED_FLOWS: triValue(f.sanctionedFlows)! } : {}),
+    ...(triValue(f.adverseNews) !== undefined ? { ADVERSE_NEWS: triValue(f.adverseNews)! } : {}), ...(triValue(f.cashUse) !== undefined ? { CASH_USE: triValue(f.cashUse)! } : {}),
+    ...(triValue(f.sanctionedRegion) !== undefined ? { SANCTIONED_REGION: triValue(f.sanctionedRegion)! } : {}),
+  });
+  const parties: PrefillParty[] = company ? owners.filter((o) => o.name.trim()).map((o) => ({ name: o.name.trim(), role: 'ubo', percent: o.percent === '' ? null : Number(o.percent), nationality: o.nationality || null, residence: o.residence || null })) : [];
+  const tri = (k: 'pep' | 'sanctionedFlows' | 'adverseNews' | 'cashUse' | 'sanctionedRegion', text: string) => (
+    <label className="f">{text}<select value={f[k]} onChange={(e) => set(k, e.target.value)}><option value="">Not asked (treated as No)</option><option value="no">No</option><option value="yes">Yes</option></select></label>
+  );
+  return (
+    <div className="card">
+      <h2>Quick risk check</h2>
+      <p className="muted small">Fill in the few answers that drive the rating and see the result straight away. No customer is created, no screening is run and nothing is saved. Press Create CDD afterwards to start the full onboarding with these answers.</p>
+      <ErrorNote error={error} />
+      <form onSubmit={run}>
+        <div className="grid3">
+          <label className="f">Individual or company
+            <select value={f.customerType} onChange={(e) => set('customerType', e.target.value)}><option value="INDIVIDUAL">Individual</option><option value="COMPANY">Company</option></select></label>
+          <label className="f">{company ? 'Country of incorporation' : 'Nationality'} <span className="req">*</span>{country(f.nationality, (v) => set('nationality', v))}</label>
+          <label className="f">{company ? 'Country the company operates from' : 'Country of residence'} <span className="req">*</span>{country(f.residence, (v) => set('residence', v))}</label>
+          {!company && <label className="f">Salaried or self-employed <span className="req">*</span>
+            <select value={f.incomeType} onChange={(e) => set('incomeType', e.target.value)}><option value="salaried">Salaried</option><option value="self_employed">Self-employed</option></select></label>}
+          <label className="f">Mode of payment <span className="req">*</span>
+            <select value={f.paymentMode} onChange={(e) => set('paymentMode', e.target.value)}>{PAY_MODES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+          <label className="f">Currency <span className="req">*</span>
+            <select value={f.currency} onChange={(e) => set('currency', e.target.value)}>{CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
+        </div>
+        {company && (
+          <>
+            <h3>Owners / beneficial owners <span className="req">*</span></h3>
+            <table>
+              <thead><tr><th>Name</th><th>Nationality</th><th>Country of residence</th><th style={{ width: 100 }}>Ownership %</th><th /></tr></thead>
+              <tbody>{owners.map((o, i) => (
+                <tr key={i}>
+                  <td><input type="text" value={o.name} onChange={(e) => setOwners(owners.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} placeholder="Name" /></td>
+                  <td>{country(o.nationality, (v) => setOwners(owners.map((x, j) => (j === i ? { ...x, nationality: v } : x))))}</td>
+                  <td>{country(o.residence, (v) => setOwners(owners.map((x, j) => (j === i ? { ...x, residence: v } : x))))}</td>
+                  <td><input type="number" min={0} max={100} step="0.01" value={o.percent} onChange={(e) => setOwners(owners.map((x, j) => (j === i ? { ...x, percent: e.target.value } : x)))} /></td>
+                  <td><button type="button" className="sm" disabled={owners.length === 1} onClick={() => setOwners(owners.filter((_, j) => j !== i))}>Remove</button></td>
+                </tr>))}</tbody>
+            </table>
+            <button type="button" className="sm" style={{ marginTop: 8 }} onClick={() => setOwners([...owners, { name: '', nationality: '', residence: '', percent: '' }])}>+ Add an owner</button>
+          </>
+        )}
+        <details style={{ marginTop: 12 }}>
+          <summary>More questions (optional)</summary>
+          <div className="grid3" style={{ marginTop: 8 }}>
+            <label className="f">Bank the money comes from<input type="text" value={f.originBank} maxLength={120} onChange={(e) => set('originBank', e.target.value)} /></label>
+            <label className="f">Country the money comes from<select value={f.originCountry} onChange={(e) => set('originCountry', e.target.value)}><option value="">Not given</option>{countries.map((c) => <option key={c} value={c}>{countryName(c)}</option>)}</select></label>
+            {tri('cashUse', 'Any part paid in cash?')}
+            {tri('pep', 'Politically exposed person?')}
+            {tri('sanctionedFlows', 'Income from or payments to a sanctioned country?')}
+            {tri('adverseNews', 'Adverse news about the customer?')}
+            {tri('sanctionedRegion', 'Linked to the sanctioned areas of Ukraine?')}
+          </div>
+        </details>
+        <div className="row" style={{ marginTop: 14 }}><button className="primary" disabled={busy}>{busy ? 'Checking…' : 'Run risk assessment'}</button></div>
+      </form>
+
+      {res && (
+        <div style={{ marginTop: 18, borderTop: '1px solid var(--line)', paddingTop: 14 }}>
+          <div className="spread">
+            <h2 style={{ margin: 0 }}>{res.status === 'INCOMPLETE' ? 'Cannot be rated yet' : <>Overall rating <RatingBadge r={res.overall} /></>}</h2>
+            <div className="row"><CreateCddButton source="RISK_CHECK" customerType={f.customerType as 'INDIVIDUAL' | 'COMPANY'} fields={cddFields()} parties={parties} /></div>
+          </div>
+          <p className="muted small">Quick check from the answers above · country lists version {res.rulesVersion} · {fmt(res.ranAt)} · not saved, no screening run.</p>
+          {res.status === 'INCOMPLETE' && <div className="notice warn"><ul style={{ margin: 0 }}>{res.missing.map((m: any) => <li key={m.key}>{m.label} is missing</li>)}</ul></div>}
+          {res.assumed.length > 0 && <div className="notice info"><b>Treated as No because they were not asked:</b> {res.assumed.join(' · ')}. The rating can go up if any of these is Yes.</div>}
+          <ol>{res.steps.map((x: string, i: number) => <li key={i}>{x}</li>)}</ol>
+          <table>
+            <thead><tr><th>Factor</th><th>Answer</th><th>Rating</th><th>Why</th></tr></thead>
+            <tbody>{(res.section1?.factors ?? []).map((x: any, i: number) => <tr key={i}><td>{x.label}</td><td>{x.value}</td><td><RatingBadge r={x.rating} /></td><td className="small">{x.reason}</td></tr>)}</tbody>
+          </table>
+          {(res.section2?.overrides ?? []).some((o: any) => o.rating) && (
+            <table style={{ marginTop: 10 }}>
+              <thead><tr><th>Policy override triggered</th><th>Rating</th><th>Why</th></tr></thead>
+              <tbody>{res.section2.overrides.filter((o: any) => o.rating).map((o: any) => <tr key={o.key}><td>{o.label}</td><td><RatingBadge r={o.rating} /></td><td className="small">{o.note}</td></tr>)}</tbody>
+            </table>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** M03 firm screen: ratings of customers, the country lists in force and the latest assessments. */
 export function RiskPage() {
@@ -42,6 +161,7 @@ export function RiskPage() {
   return (
     <>
       {head}
+      {sum.canAssess && <QuickRiskCheck />}
       <div className="notice info">{SECTION_NOTE}</div>
       <ErrorNote error={error} />
       <div className="tiles" style={{ gridTemplateColumns: 'repeat(5, 1fr)' }}>

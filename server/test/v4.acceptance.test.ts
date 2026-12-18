@@ -301,6 +301,21 @@ test('X06 GoAML export: the Word file is the original template filled in (repeat
   assert.equal(all(app.db, "SELECT 1 FROM audit_events WHERE details LIKE '%Mohammed%'").length, 0, 'no names in the audit log');
 });
 
+test('X06b GoAML package: the maker ticks which customer documents go into the folder (some, none, or all when nothing is chosen)', async () => {
+  const list = await maker.client.get(`/firm/goaml/${reportId}/documents`);
+  assert.equal(list.status, 200);
+  assert.ok(list.body.customerNumber);
+  assert.ok(list.body.documents.length >= 1 && list.body.documents[0].category === 'Identity Documents' && list.body.documents[0].available);
+  const names = async (q: string) => Object.keys((await JSZip.loadAsync((await maker.client.get(`/firm/goaml/${reportId}/package.zip${q}`)).body)).files).filter((n) => n.includes('/documents/') && !n.endsWith('/'));
+  const id = list.body.documents[0].id as string;
+  assert.equal((await names(`?docs=${id}`)).length, 1, 'only the ticked document');
+  assert.equal((await names('?docs=')).length, 0, 'nothing ticked: no documents');
+  assert.equal((await names('?docs=not-a-document')).length, 0, 'an unknown id adds nothing');
+  assert.ok((await names('')).length >= 1, 'no choice given: every document (older behaviour)');
+  assert.equal((await auditor.client.get(`/firm/goaml/${reportId}/documents`)).status, 200);
+  assert.equal((await admin.client.get(`/firm/goaml/${reportId}/documents`)).status, 403, 'the firm admin is not part of the reporting workflow');
+});
+
 test('X07 GoAML templates: every type renders with sample data for every field, including empty repeats and a mismatched template is refused', async () => {
   const { renderDocx } = await import('../src/modules/m07-sar/goaml-export.ts');
   const dir = new URL('../src/modules/m07-sar/forms/', import.meta.url);

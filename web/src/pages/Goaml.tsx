@@ -58,14 +58,14 @@ export function GoamlPage() {
               <select value={newCode} onChange={(e) => setNewCode(e.target.value)}>
                 {Object.entries(forms).map(([k, f]) => <option key={k} value={k}>{k} · {f.name}</option>)}
               </select></label>
-            <label className="f" style={{ gridColumn: 'span 2' }}>Customer <span className="help">Optional. The reporting entity and the customer's identity details are filled in for you. Search by name, customer number, phone or e-mail.</span>
+            <label className="f" style={{ gridColumn: 'span 2' }}>Customer <span className="help">Optional. Search by customer number (for example 2610001), name, passport number, phone or e-mail. The reporting entity and the customer's details are filled in for you, and the customer's documents are listed in the report so you can choose which to include.</span>
               {customer
-                ? <div className="row" style={{ marginTop: 6 }}><b>{customer.name}</b><span className="muted">{customer.customerNumber}</span><button className="sm" onClick={() => { setCustomer(null); setCq(''); }}>Change</button></div>
-                : <input type="search" value={cq} onChange={(e) => setCq(e.target.value)} placeholder="Type at least 2 characters" />}
+                ? <div className="row" style={{ marginTop: 6 }}><b>{customer.name}</b><span className="muted">{customer.customerNumber} · {customer.customerType === 'COMPANY' ? 'Company' : 'Individual'}{customer.nationalId ? ` · ID ${customer.nationalId}` : ''}{customer.passportNumber ? ` · Passport ${customer.passportNumber}` : ''}</span><button className="sm" onClick={() => { setCustomer(null); setCq(''); }}>Change</button></div>
+                : <input type="search" value={cq} onChange={(e) => setCq(e.target.value)} placeholder="Customer number, name, passport, phone or e-mail" />}
             </label>
           </div>
           {found.length > 0 && !customer && (
-            <table style={{ marginTop: 8 }}><tbody>{found.slice(0, 8).map((c) => <tr key={c.customerId} className="click" onClick={() => { setCustomer(c); setFound([]); }}><td><b>{c.name}</b></td><td className="muted small">{c.customerNumber}</td></tr>)}</tbody></table>
+            <table style={{ marginTop: 8 }}><tbody>{found.slice(0, 8).map((c) => <tr key={c.customerId} className="click" onClick={() => { setCustomer(c); setFound([]); }}><td><b>{c.name}</b></td><td className="muted small">{c.customerNumber}</td><td className="muted small">{c.customerType === 'COMPANY' ? 'Company' : 'Individual'}</td></tr>)}</tbody></table>
           )}
           <div className="row" style={{ marginTop: 10 }}><button className="primary" onClick={create}>Create the report</button></div>
         </div>
@@ -138,6 +138,57 @@ function Fields({ fields, data, set }: { fields: FieldDef[]; data: Record<string
   );
 }
 
+const fmtSize = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+/** The customer's documents with a tick box each. Ticked documents are packed with the Word and PDF report into one folder (a ZIP). */
+function DocumentsPanel({ base, reference, canExport, onError }: { base: string; reference: string; canExport: boolean; onError: (e: unknown) => void }) {
+  const [data, setData] = useState<{ customerNumber: string | null; documents: any[] } | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api('GET', `${base}/documents`).then(setData).catch(onError); }, [base, onError]);
+  if (!data) return null;
+  const docs = data.documents.filter((d) => d.available);
+  const groups = [...new Set(docs.map((d) => d.category))];
+  const toggle = (id: string) => setPicked((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const folderName = `${data.customerNumber ?? 'customer'} - ${reference}`;
+  const exportAll = async () => {
+    setBusy(true);
+    try { await download('GET', `${base}/package.zip?docs=${encodeURIComponent([...picked].join(','))}`, undefined, `${folderName}.zip`); } catch (e) { onError(e); } finally { setBusy(false); }
+  };
+  return (
+    <div className="card">
+      <div className="spread">
+        <h2 style={{ margin: 0 }}>Documents to include <span className="muted small">{data.customerNumber}</span></h2>
+        <div className="row">
+          <button className="sm" disabled={docs.length === 0} onClick={() => setPicked(new Set(docs.map((d) => d.id)))}>Select all</button>
+          <button className="sm" disabled={picked.size === 0} onClick={() => setPicked(new Set())}>Clear</button>
+        </div>
+      </div>
+      <p className="muted small">Tick the documents to send with this report. The newest upload is first in each category.</p>
+      {docs.length === 0 && <div className="notice info" style={{ marginBottom: 0 }}>No documents are held for this customer.</div>}
+      {groups.map((g) => (
+        <div key={g} style={{ marginBottom: 10 }}>
+          <h3 style={{ margin: '8px 0 4px' }}>{g}</h3>
+          <table><tbody>
+            {docs.filter((d) => d.category === g).map((d) => (
+              <tr key={d.id} className="click" onClick={() => toggle(d.id)}>
+                <td style={{ width: 34 }}><input type="checkbox" checked={picked.has(d.id)} onChange={() => toggle(d.id)} onClick={(e) => e.stopPropagation()} aria-label={`Include ${d.fileName}`} /></td>
+                <td>{d.fileName}{d.docType ? <span className="muted small"> · {String(d.docType).replace(/_/g, ' ')}</span> : null}</td>
+                <td className="muted small nowrap">{fmtSize(d.sizeBytes)}</td><td className="muted small nowrap">{fmt(d.uploadedAt)}</td>
+              </tr>
+            ))}
+          </tbody></table>
+        </div>
+      ))}
+      <div className="row" style={{ marginTop: 8 }}>
+        <button className="primary" disabled={!canExport || busy} onClick={exportAll}>{busy ? 'Preparing…' : `Export to Word with ${picked.size} document${picked.size === 1 ? '' : 's'}`}</button>
+        {!canExport && <span className="muted small">Available after a checker approves the report.</span>}
+      </div>
+      <p className="muted small" style={{ marginBottom: 0 }}>The download is one ZIP file, saved to your Downloads folder, with the Word report, the PDF and the ticked documents inside a folder named “{folderName}”. Right-click it and choose Extract all to get the folder. A web page cannot create folders in Downloads by itself.</p>
+    </div>
+  );
+}
+
 export function GoamlEditor() {
   const { id } = useParams();
   const nav = useNavigate();
@@ -190,7 +241,6 @@ export function GoamlEditor() {
             <>
               <button className="primary" onClick={() => download('GET', `${base}/export.docx`, undefined, `${r.reference}.docx`).catch(setError)}>Download Word</button>
               <button className="primary" onClick={() => download('GET', `${base}/export.pdf`, undefined, `${r.reference}.pdf`).catch(setError)}>Download PDF</button>
-              {r.customerId && <button onClick={() => download('GET', `${base}/package.zip`, undefined, `${r.reference}.zip`).catch(setError)}>Customer folder (ZIP)</button>}
             </>
           )}
         </div>
@@ -212,6 +262,8 @@ export function GoamlEditor() {
       {v?.calculated && (v.calculated.cashAed || v.calculated.totalAed) && (
         <div className="vbox calc"><b>Calculated by the system (your entered figures are not changed):</b> cash payments AED {v.calculated.cashAed ?? '—'} · all payments AED {v.calculated.totalAed ?? '—'}</div>
       )}
+
+      {r.customerId && <DocumentsPanel base={base} reference={r.reference} canExport={!!p.canExport} onError={setError} />}
 
       <fieldset disabled={!editable} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         {sections.map((s, si) => (

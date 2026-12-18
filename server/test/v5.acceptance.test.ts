@@ -1,0 +1,141 @@
+/**
+ * Platform 0.11 acceptance tests, through the real HTTP API: "Create CDD" starting values from Screening, Document Reader and the
+ * quick risk check, and the quick risk check itself (nothing saved, treated-as-No answers listed). Synthetic data only; no network.
+ */
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { all, one } from '../src/platform/db.ts';
+import { DEMO_COMPANY, DEMO_INDIVIDUAL } from '../scripts/demo-templates.ts';
+import { Client, bootstrapMaster, onboardUser, startApp } from './helpers.ts';
+
+type App = Awaited<ReturnType<typeof startApp>>;
+type User = Awaited<ReturnType<typeof onboardUser>>;
+let app: App;
+let maker: User, checker: User, officer: User, auditor: User;
+
+before(async () => {
+  app = await startApp();
+  const creds = bootstrapMaster(app.db);
+  const master: Client = app.client();
+  await master.login(creds.email, creds.password);
+  const org = await master.post('/master/organizations', { name: 'V5 Firm', sector: 'REAL_ESTATE', jurisdiction: 'UAE_MAINLAND', enableCdd: true });
+  const orgId = org.body.id;
+  for (const [type, def] of [['INDIVIDUAL', DEMO_INDIVIDUAL], ['COMPANY', DEMO_COMPANY]] as const) {
+    const t = await master.post(`/master/organizations/${orgId}/cdd-templates`, { customerType: type, name: `${type} v5 (synthetic)` });
+    const saved = await master.req('PUT', `/master/organizations/${orgId}/cdd-templates/${t.body.id}/draft`, { definition: def, expectedDraftRev: t.body.draftRev });
+    assert.equal((await master.post(`/master/organizations/${orgId}/cdd-templates/${t.body.id}/publish`, { expectedDraftRev: saved.body.draftRev })).status, 200);
+  }
+  for (const m of ['M02', 'M03', 'M15']) assert.equal((await master.req('PUT', `/master/organizations/${orgId}/entitlements/${m}`, { enabled: true })).status, 200);
+  maker = await onboardUser(app, master, orgId, 'maker@v5.test', ['CDD_MAKER']);
+  checker = await onboardUser(app, master, orgId, 'checker@v5.test', ['CDD_CHECKER']);
+  officer = await onboardUser(app, master, orgId, 'officer@v5.test', ['COMPLIANCE_OFFICER']);
+  auditor = await onboardUser(app, master, orgId, 'auditor@v5.test', ['READ_ONLY_AUDITOR']);
+});
+after(async () => { await app.stop(); });
+
+test('Y01 Create CDD (individual): the draft starts with the values given, matched by what each field holds, and stays amendable', async () => {
+  const r = await maker.client.post('/firm/cdd', { customerType: 'INDIVIDUAL', source: 'DOCUMENT_READER', prefill: { fields: {
+    FULL_NAME: 'Zain Ahmed Qureshi', DATE_OF_BIRTH: '1988-04-12', NATIONALITY: 'Pakistan', PASSPORT_NUMBER: 'AB1234567', NATIONAL_ID_NUMBER: '35201-1234567-1',
+    ADDRESS: 'Dubai Marina', PAYMENT_MODE: 'cash', CURRENCY: 'aed', CASH_USE: true } } });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const a = r.body.revision.answers;
+  assert.equal(a.identity.full_name, 'Zain Ahmed Qureshi');
+  assert.equal(a.identity.date_of_birth, '1988-04-12');
+  assert.equal(a.identity.nationality, 'PK', 'a country name becomes its code');
+  assert.equal(a.identity.passport_number, 'AB1234567');
+  assert.equal(a.identity.national_id_number, '3520112345671', 'national IDs are stored without dashes');
+  assert.equal(a.identity.residential_address, 'Dubai Marina');
+  assert.equal(a.relationship.payment_mode, 'cash');
+  assert.equal(a.relationship.currency, 'AED', 'currency codes are upper-cased');
+  assert.equal(a.risk_questions.cash_use, true);
+  assert.equal(r.body.customer.displayLabel, 'Zain Ahmed Qureshi');
+  assert.equal(r.body.customer.status, 'DRAFT');
+  // still a normal draft: it can be amended
+  const amend = await maker.client.req('PATCH', `/firm/cdd/${r.body.customer.id}/draft`, { answers: { ...a, identity: { ...a.identity, full_name: 'Zain A. Qureshi' } }, expectedRowVersion: r.body.customer.rowVersion });
+  assert.equal(amend.status, 200);
+  const ev = one(app.db, "SELECT details FROM audit_events WHERE action = 'CDD_CREATED' ORDER BY rowid DESC LIMIT 1");
+  assert.match(ev.details, /DOCUMENT_READER/);
+  assert.ok(!ev.details.includes('Zain') && !ev.details.includes('AB1234567'), 'the audit log keeps field names, never values');
+});
+
+test('Y02 Create CDD: values the form would refuse are dropped, so the draft always saves; unknown keys are ignored', async () => {
+  const r = await maker.client.post('/firm/cdd', { customerType: 'INDIVIDUAL', prefill: { fields: {
+    FULL_NAME: 'Only A Name', DATE_OF_BIRTH: '2999-01-01', NATIONALITY: 'Atlantis', PAYMENT_MODE: 'barter', CURRENCY: 'XXX', 'not a role': 'x', ADDRESS: 'A'.repeat(900) } } });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const a = r.body.revision.answers;
+  assert.equal(a.identity.full_name, 'Only A Name');
+  assert.equal(a.identity.date_of_birth, undefined, 'a date in the future is dropped');
+  assert.equal(a.identity.nationality, undefined);
+  assert.equal(a.relationship.payment_mode, undefined);
+  assert.equal(a.relationship.currency, undefined);
+  assert.equal(a.identity.residential_address, undefined, 'too long for the field: dropped');
+  assert.equal((await maker.client.post('/firm/cdd', { customerType: 'INDIVIDUAL', prefill: 'nonsense' })).status, 201, 'a malformed prefill just starts an empty draft');
+  assert.equal((await checker.client.post('/firm/cdd', { customerType: 'INDIVIDUAL', prefill: { fields: { FULL_NAME: 'X Y' } } })).status, 403, 'only a maker can create a CDD');
+});
+
+test('Y03 Create CDD (company): company details and the owners and officers fill the related-parties list', async () => {
+  const r = await maker.client.post('/firm/cdd', { customerType: 'COMPANY', source: 'DOCUMENT_READER', prefill: {
+    fields: { COMPANY_NAME: 'Gulf Trading LLC', LICENCE_NUMBER: 'CN-123456', NATIONALITY: 'AE', INCORPORATION_DATE: '2015-06-01', ADDRESS: 'Dubai', FULL_NAME: 'ignored on a company form' },
+    parties: [
+      { name: 'Aisha Khan', role: 'ubo', percent: 60, nationality: 'Pakistan', residence: 'AE' },
+      { name: 'Omar Siddiqui', role: 'director', percent: null, nationality: 'GB', residence: null },
+      { name: '', role: 'ubo', percent: 5, nationality: null, residence: null },
+    ] } });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const a = r.body.revision.answers;
+  assert.equal(a.company.legal_name, 'Gulf Trading LLC');
+  assert.equal(a.company.trade_licence_number, 'CN-123456');
+  assert.equal(a.company.country_of_incorporation, 'AE');
+  assert.equal(a.related_parties.length, 2, 'a party without a name is skipped');
+  assert.equal(a.related_parties[0].party_name, 'Aisha Khan');
+  assert.equal(a.related_parties[0].party_role, 'ubo');
+  assert.equal(a.related_parties[0].ownership_percent, 60);
+  assert.equal(a.related_parties[0].nationality, 'PK');
+  assert.equal(a.related_parties[0].country_of_residence, 'AE');
+  assert.equal(a.related_parties[1].party_role, 'director');
+  assert.match(a.related_parties[0]._id, /^[0-9a-f-]{36}$/);
+});
+
+test('Y04 quick risk check: the answers that drive the rating give a rating with reasons; nothing is saved and no customer is created', async () => {
+  const before = { assessments: all(app.db, 'SELECT 1 FROM m03_assessments').length, customers: all(app.db, 'SELECT 1 FROM cdd_customers').length };
+  const q = (b: object) => maker.client.post('/firm/risk/quick-check', b);
+  const base = { customerType: 'INDIVIDUAL', nationality: 'PK', residence: 'AE', incomeType: 'salaried', paymentMode: 'bank_transfer', currency: 'AED' };
+  const low = await q(base);
+  assert.equal(low.status, 200, JSON.stringify(low.body));
+  assert.equal(low.body.status, 'COMPLETE');
+  assert.ok(['LOW', 'MEDIUM'].includes(low.body.overall), `a salaried Pakistani national living in the UAE: ${low.body.overall}`);
+  assert.ok(low.body.assumed.length >= 4, 'the optional yes/no questions were not asked and are listed as treated as No');
+  assert.ok(low.body.section1.factors.length >= 3 && low.body.steps.length >= 2);
+  assert.equal((await q({ ...base, paymentMode: 'cash' })).body.overall, 'RESTRICTED', 'cash is restricted');
+  const iran = await q({ ...base, nationality: 'IR' });
+  assert.equal(iran.body.overall, 'HIGH', 'an Iranian national living in the UAE: Medium, raised one level');
+  assert.equal((await q({ ...base, pep: true })).body.overall, 'RESTRICTED');
+  assert.equal((await q({ ...base, pep: false })).body.assumed.some((x: string) => /politically/i.test(x)), false, 'answered questions are not listed as assumed');
+  assert.equal((await q({ ...base, nationality: 'IR', residence: 'IR' })).body.overall, 'RESTRICTED', 'living in a sanctioned country');
+  // a company needs its owners
+  assert.equal((await q({ customerType: 'COMPANY', nationality: 'AE', residence: 'AE', paymentMode: 'bank_transfer', currency: 'AED' })).status, 400);
+  const co = await q({ customerType: 'COMPANY', nationality: 'AE', residence: 'AE', paymentMode: 'bank_transfer', currency: 'AED', parties: [{ name: 'Owner', nationality: 'SY', residence: 'AE', percent: 100 }] });
+  assert.equal(co.status, 200, JSON.stringify(co.body));
+  assert.ok(['MEDIUM', 'HIGH'].includes(co.body.overall), `a Syrian owner living in the UAE: ${co.body.overall}`);
+  // bad input is refused, not guessed
+  assert.equal((await q({ ...base, nationality: '' })).status, 400);
+  assert.equal((await q({ ...base, currency: 'XXX' })).status, 400);
+  assert.equal((await q({ ...base, paymentMode: 'barter' })).status, 400);
+  assert.deepEqual({ assessments: all(app.db, 'SELECT 1 FROM m03_assessments').length, customers: all(app.db, 'SELECT 1 FROM cdd_customers').length }, before, 'nothing was saved');
+  assert.equal((await checker.client.post('/firm/risk/quick-check', base)).status, 200);
+  assert.equal((await officer.client.post('/firm/risk/quick-check', base)).status, 200);
+  assert.equal((await auditor.client.post('/firm/risk/quick-check', base)).status, 403, 'a read-only auditor cannot run assessments');
+  const ev = all(app.db, "SELECT details FROM audit_events WHERE action = 'RISK_QUICK_CHECK'");
+  assert.ok(ev.length >= 5 && ev.every((e) => !/PK|Owner/.test(e.details)), 'the audit log records the outcome, never the answers');
+});
+
+test('Y05 quick risk check then Create CDD: the same answers start the CDD and the risk assessment of the draft agrees with the quick check', async () => {
+  const answers = { customerType: 'INDIVIDUAL', nationality: 'IR', residence: 'AE', incomeType: 'self_employed', paymentMode: 'bank_transfer', currency: 'AED' };
+  const quick = await maker.client.post('/firm/risk/quick-check', { ...answers, pep: false, sanctionedFlows: false, adverseNews: false, cashUse: false, sanctionedRegion: false });
+  const created = await maker.client.post('/firm/cdd', { customerType: 'INDIVIDUAL', source: 'RISK_CHECK', prefill: { fields: {
+    NATIONALITY: 'IR', RESIDENCE_COUNTRY: 'AE', INCOME_TYPE: 'self_employed', PAYMENT_MODE: 'bank_transfer', CURRENCY: 'AED', PEP: false, SANCTIONED_FLOWS: false, ADVERSE_NEWS: false, CASH_USE: false, SANCTIONED_REGION: false } } });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const run = await maker.client.post(`/firm/risk/customers/${created.body.customer.id}/assess`, {});
+  assert.ok([200, 201].includes(run.status), JSON.stringify(run.body));
+  assert.equal(run.body.overall, quick.body.overall, 'the full assessment of the prefilled draft gives the quick-check rating');
+});

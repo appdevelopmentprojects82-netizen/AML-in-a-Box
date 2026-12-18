@@ -7,7 +7,9 @@ import type { Deps } from '../../platform/http.ts';
 import { isEntitled } from '../../platform/modules.ts';
 import { getCddRiskInputsV1, listCddReportRowsV1, visibleCddCustomersV1 } from '../m01-cdd/contracts.ts';
 import { assessmentDto, latestAssessments, runAssessment, summaryDto } from './assessments.ts';
-import { RATINGS } from './engine.ts';
+import { RATINGS, assess } from './engine.ts';
+import type { RiskInputs } from './engine.ts';
+import { COUNTRY_CODES, CURRENCY_CODES, PAYMENT_MODE_VALUES } from '../m01-cdd/template.ts';
 import { stepsText } from '../../platform/routing.ts';
 import multer from 'multer';
 import { all as allRows, now as nowIso, run as runSql, tx as inTx, newId } from '../../platform/db.ts';
@@ -138,6 +140,48 @@ export function riskRoutes(deps: Deps): Router {
     if (!out) throw conflict('NOT_SUBMITTED', 'There is nothing to assess yet: fill in the CDD form and save it first.');
     const a = one(db, 'SELECT * FROM m03_assessments WHERE id = ?', out.id);
     res.status(out.created ? 201 : 200).json({ created: out.created, ...assessmentDto(a, nameOf(orgId)) });
+  });
+
+  // Quick risk rating check: the few answers that drive the rating, no customer record and no screening. Nothing is saved.
+  // Questions left unanswered are treated as "No" and listed in `assumed`, so the result can never look more certain than it is.
+  r.post('/quick-check', assessors, (req, res) => {
+    const orgId = tenantOf(res);
+    const b = req.body ?? {};
+    const customerType = oneOf(b.customerType, ['INDIVIDUAL', 'COMPANY'], 'customerType');
+    const code = (v: unknown, what: string, optional = false): string | null => {
+      if ((v === undefined || v === null || v === '') && optional) return null;
+      const c = typeof v === 'string' ? v.toUpperCase() : '';
+      if (!COUNTRY_CODES.includes(c)) throw bad(`Choose ${what}`);
+      return c;
+    };
+    const company = customerType === 'COMPANY';
+    const paymentMode = oneOf(b.paymentMode, PAYMENT_MODE_VALUES, 'paymentMode');
+    const currency = typeof b.currency === 'string' && CURRENCY_CODES.includes(b.currency.toUpperCase()) ? b.currency.toUpperCase() : null;
+    if (!currency) throw bad('Choose the currency of the dealing');
+    const incomeType = company ? null : oneOf(b.incomeType, ['salaried', 'self_employed'], 'incomeType');
+    const parties = company ? (Array.isArray(b.parties) ? b.parties : []).slice(0, 20).map((p: any, i: number) => ({
+      name: typeof p?.name === 'string' && p.name.trim() ? p.name.trim().slice(0, 200) : `Owner ${i + 1}`,
+      nationality: code(p?.nationality, `the nationality of owner ${i + 1}`), residence: code(p?.residence, `the country of residence of owner ${i + 1}`),
+      percent: typeof p?.percent === 'number' && p.percent >= 0 && p.percent <= 100 ? p.percent : null,
+    })) : [];
+    if (company && parties.length === 0) throw bad('Add at least one owner of the company with nationality and country of residence');
+    const flag = (k: string): boolean | null => (typeof b[k] === 'boolean' ? b[k] : null);
+    const assumed: string[] = [];
+    const flagOrNo = (k: string, label: string) => { const v = flag(k); if (v === null) { assumed.push(label); return false; } return v; };
+    const inputs: RiskInputs = {
+      customerType, nationality: code(b.nationality, company ? 'the country of incorporation' : 'the nationality'), secondNationality: code(b.secondNationality, 'the second nationality', true),
+      residence: code(b.residence, company ? 'the country the company operates from' : 'the country of residence'), incomeType: incomeType as RiskInputs['incomeType'],
+      paymentMode, currency, originBank: typeof b.originBank === 'string' && b.originBank.trim() ? b.originBank.trim().slice(0, 120) : null,
+      originCountry: code(b.originCountry, 'the country the money comes from', true),
+      sanctionedRegion: flagOrNo('sanctionedRegion', 'Link to the sanctioned areas of Ukraine'), sanctionedFlows: flagOrNo('sanctionedFlows', 'Income from or payments to a sanctioned country'),
+      pep: flagOrNo('pep', 'Politically exposed person'), adverseNews: flagOrNo('adverseNews', 'Adverse news'), cashUse: flagOrNo('cashUse', 'Part payment in cash'),
+      parties, screening: { available: false, trueMatch: false }, adverseMediaTrue: false,
+    };
+    const rules = rulesFor(db, orgId);
+    const result = assess(inputs, { sanctioned: rules.sanctioned, highRisk: rules.highRisk, countryRatings: rules.countryRatings, countryScores: rules.countryScores, currencyRules: rules.currencyRules, sanctionedBanks: rules.sanctionedBanks }, countryName, {});
+    // The audit log records that a check ran and its outcome, never the answers.
+    audit(db, { orgId, actor: currentUser(res), category: 'CDD', action: 'RISK_QUICK_CHECK', objectType: 'RISK_QUICK_CHECK', objectId: 'session', details: { customerType, overall: result.overall, status: result.status } });
+    res.json({ ...result, assumed, rulesVersion: rules.version, ranAt: nowIso() });
   });
 
   return r;

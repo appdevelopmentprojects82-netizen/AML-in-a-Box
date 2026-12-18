@@ -3,6 +3,8 @@ import type { FormEvent } from 'react';
 import { api, download } from '../api';
 import { ErrorNote, useSession } from '../App';
 import { Organogram } from '../components/Organogram';
+import { CreateCddButton } from '../components/CreateCddButton';
+import type { PrefillParty } from '../components/CreateCddButton';
 import { StructureChart } from '../components/StructureChart';
 import type { Structure } from '../components/StructureChart';
 
@@ -18,6 +20,11 @@ const DOC_TEXT: Record<string, string> = {
   share_certificate: 'a share certificate', register_of_members: 'a register of members', register_of_directors: 'a register of directors', registry_extract: 'a company-registry page or extract', bank_statement: 'a bank statement', financial_statement: 'a financial statement', other: 'another kind of document',
 };
 const ROLES = ['Director', 'Secretary', 'Manager', 'Authorised signatory', 'Partner', 'Registered agent', 'Other'];
+const ROLE_OF_KEY: Record<string, string> = {
+  fullName: 'FULL_NAME', dateOfBirth: 'DATE_OF_BIRTH', placeOfBirth: 'PLACE_OF_BIRTH', nationality: 'NATIONALITY', passportNumber: 'PASSPORT_NUMBER', passportIssueDate: 'PASSPORT_ISSUE_DATE',
+  passportExpiryDate: 'PASSPORT_EXPIRY_DATE', nationalIdNumber: 'NATIONAL_ID_NUMBER', nationalIdIssueDate: 'NATIONAL_ID_ISSUE_DATE', nationalIdExpiryDate: 'NATIONAL_ID_EXPIRY_DATE', address: 'ADDRESS',
+  companyName: 'COMPANY_NAME', licenceNumber: 'LICENCE_NUMBER', incorporationDate: 'INCORPORATION_DATE', businessActivity: 'BUSINESS_ACTIVITY', jurisdiction: 'NATIONALITY',
+};
 const DATE_KEYS = new Set(['dateOfBirth', 'passportIssueDate', 'passportExpiryDate', 'nationalIdIssueDate', 'nationalIdExpiryDate', 'incorporationDate']);
 interface Row { key: string; label: string; value: string; original: string; confidence: number | null; warnings: string[]; source: string; verified: boolean }
 
@@ -77,6 +84,24 @@ export function DocReaderPage() {
       ...(structure ? { ...structurePayload(), structure: true } : {}),
     }, 'document-reader-report.pdf').catch(setError);
   };
+  const cddFields = () => {
+    const out: Record<string, string> = {};
+    for (const r of rows) {
+      const role = ROLE_OF_KEY[r.key];
+      if (!r.value.trim() || !role) continue;
+      if (readType === 'COMPANY' ? ['fullName', 'dateOfBirth', 'placeOfBirth', 'nationality', 'passportNumber', 'passportIssueDate', 'passportExpiryDate'].includes(r.key) : COMPANY_KEYS.has(r.key)) continue;
+      out[role] = r.value.trim();
+    }
+    return out;
+  };
+  const cddParties = (): PrefillParty[] => {
+    if (readType !== 'COMPANY') return [];
+    const seen = new Set<string>();
+    const list: PrefillParty[] = [];
+    for (const o of owners) if (o.name.trim() && !seen.has(o.name.trim().toLowerCase())) { seen.add(o.name.trim().toLowerCase()); list.push({ name: o.name.trim(), role: 'ubo', percent: o.percent === '' ? null : Number(o.percent), nationality: o.nationality || null }); }
+    for (const o of officers) if (o.name.trim() && !seen.has(o.name.trim().toLowerCase())) { seen.add(o.name.trim().toLowerCase()); list.push({ name: o.name.trim(), role: o.role === 'Director' ? 'director' : 'signatory', percent: null, nationality: o.nationality || null }); }
+    return list;
+  };
   const setRow = (i: number, v: string) => setRows(rows.map((r, j) => (j === i ? { ...r, value: v } : r)));
   const missingKeys = Object.keys(LABELS).filter((k) => !rows.some((r) => r.key === k) && (readType === 'COMPANY' || !COMPANY_KEYS.has(k)));
 
@@ -99,6 +124,12 @@ export function DocReaderPage() {
 
       {done && (
         <>
+          <div className="card" style={{ background: 'var(--navy, #0b2545)', color: '#fff' }}>
+            <div className="spread">
+              <div><b>{readType === 'COMPANY' ? 'Company' : 'Individual'} documents read.</b> <span style={{ opacity: .85 }}>Start the {readType === 'COMPANY' ? 'company' : 'individual'} CDD with these details. You can still change everything in the CDD.</span></div>
+              <div className="row"><CreateCddButton source="DOCUMENT_READER" className="gold" customerType={readType} fields={cddFields()} parties={cddParties()} /></div>
+            </div>
+          </div>
           <div className="card">
             <h2>2 · Check and correct the details</h2>
             <p className="muted small">Every value can be changed. Values the reader was unsure about are marked. A passport number, date of birth and expiry date that agree with the passport's check digits show a tick.</p>

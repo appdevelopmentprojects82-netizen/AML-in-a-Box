@@ -98,6 +98,19 @@ export function goamlRoutes(deps: Deps): Router {
     res.json(view(res, load(res, rep.id)));
   });
 
+  // The documents held for the report's customer, newest first inside each category, so the maker can tick the ones to include in the download.
+  r.get('/:id/documents', (req, res) => {
+    const rep = load(res, String(req.params.id));
+    if (!rep.customer_id) return res.json({ customerNumber: null, documents: [] });
+    const vis = visibleCddCustomersV1(db, tenantOf(res), currentUser(res));
+    if (vis !== 'ALL' && !vis.has(rep.customer_id)) throw notFound();
+    const order = DOC_CATEGORIES.map((c) => c.id);
+    const documents = listCustomerDocumentsV1(db, store, tenantOf(res), rep.customer_id)
+      .map((d) => ({ id: d.id, categoryId: d.categoryId, category: DOC_CATEGORIES.find((c) => c.id === d.categoryId)?.label ?? d.categoryId, docType: d.docType, fileName: d.fileName, sizeBytes: d.sizeBytes, uploadedAt: d.uploadedAt, available: d.available }))
+      .sort((a, b) => (order.indexOf(a.categoryId) < 0 ? 99 : order.indexOf(a.categoryId)) - (order.indexOf(b.categoryId) < 0 ? 99 : order.indexOf(b.categoryId)) || b.uploadedAt.localeCompare(a.uploadedAt));
+    res.json({ customerNumber: rep.customer_number, documents });
+  });
+
   // ---- exports: approved reports only; access is re-checked here, the selected saved version is used --------------------------
   const exportable = (res: Response, id: string, revisionNo?: number) => {
     const rep = load(res, id);
@@ -145,7 +158,10 @@ export function goamlRoutes(deps: Deps): Router {
     const missing: string[] = [];
     if (x.rep.customer_id) {
       const used = new Set<string>();
+      // `docs` is the comma-separated list of document ids the maker ticked; an empty value means none, and leaving it out means every document.
+      const picked = typeof req.query.docs === 'string' ? new Set(req.query.docs.split(',').map((v) => v.trim()).filter(Boolean)) : null;
       for (const d of listCustomerDocumentsV1(db, store, orgId, x.rep.customer_id)) {
+        if (picked && !picked.has(d.id)) continue;
         const bytes = d.read();
         const cat = (DOC_CATEGORIES.find((c) => c.id === d.categoryId)?.label ?? d.categoryId).replace(/[\\/:*?"<>|]/g, '_');
         let name = `${cat}/${d.fileName}`; let i = 2;
@@ -155,7 +171,7 @@ export function goamlRoutes(deps: Deps): Router {
       }
     }
     if (missing.length) folder.file('documents/NOT-AVAILABLE.txt', `These files could not be read from storage:\n${missing.join('\n')}\n`);
-    audit(db, { orgId, actor: currentUser(res), category: 'CDD', action: 'GOAML_PACKAGE_EXPORTED', objectType: 'GOAML', objectId: x.rep.id, details: { version: x.rev.revision_no } });
+    audit(db, { orgId, actor: currentUser(res), category: 'CDD', action: 'GOAML_PACKAGE_EXPORTED', objectType: 'GOAML', objectId: x.rep.id, details: { version: x.rev.revision_no, documents: typeof req.query.docs === 'string' ? req.query.docs.split(',').filter(Boolean).length : 'all' } });
     send(res, 'application/zip', `${root}.zip`, await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
   });
 

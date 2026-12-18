@@ -18,7 +18,8 @@
     "test": "node --test \"server/test/**/*.test.ts\"",
     "typecheck": "tsc -p server && npm --prefix web run typecheck",
     "upgrade-demo": "node server/scripts/upgrade-demo.ts",
-    "start:cloud": "node server/scripts/seed-demo.ts && node --env-file-if-exists=.env server/src/main.ts"
+    "start:cloud": "node server/scripts/seed-demo.ts && node server/scripts/seed-samples.ts && node --env-file-if-exists=.env server/src/main.ts",
+    "seed-samples": "node server/scripts/seed-samples.ts"
   },
   "dependencies": {
     "docx": "^9.17.0",

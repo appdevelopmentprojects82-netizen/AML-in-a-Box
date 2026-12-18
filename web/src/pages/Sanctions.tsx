@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, download, fmt, fmtDate, label } from '../api';
 import { ErrorNote, useSession } from '../App';
+import { CreateCddButton } from '../components/CreateCddButton';
 
 const STATUS_TEXT: Record<string, string> = { NO_MATCH: 'No match', PENDING_REVIEW: 'Pending review', TRUE_MATCH: 'True match', FALSE_MATCH: 'False match' };
 const STATUS_BADGE: Record<string, string> = { NO_MATCH: 'ACTIVE', PENDING_REVIEW: 'RETURNED', TRUE_MATCH: 'REJECTED', FALSE_MATCH: 'DISABLED' };
@@ -132,6 +133,7 @@ export function ScreeningResult({ d, canDecide, onChanged }: { d: any; canDecide
       <div className="spread">
         <h2 style={{ margin: 0 }}>Result for “{d.subjectName}” <StatusBadge s={d.status} /></h2>
         <div className="row">
+          {!d.customerId && <CreateCddButton source="SCREENING" customerType={d.subjectType === 'ENTITY' ? 'COMPANY' : 'INDIVIDUAL'} fields={{ FULL_NAME: d.subjectName, COMPANY_NAME: d.subjectName }} />}
           {d.customerNumber && <Link to={d.customerId ? `/cdd/${d.customerId}` : '/cdd-dashboard'} className="btn">Open case {d.customerNumber}</Link>}
           <button className="gold" onClick={() => download('GET', `/firm/sanctions/screenings/${d.id}/report.pdf`, undefined, 'screening-report.pdf').catch(setError)}>Export PDF report</button>
         </div>

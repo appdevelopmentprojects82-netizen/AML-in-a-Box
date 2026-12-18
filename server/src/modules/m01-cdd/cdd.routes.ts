@@ -18,6 +18,7 @@ import { changedFieldKeys, displayLabel, pruneAnswers, validateAnswers } from '.
 import type { TemplateDefinition } from './template.ts';
 import { CUSTOMER_TYPES } from './template.routes.ts';
 import { caseTrail } from './case-trail.ts';
+import { buildPrefillAnswers, readPrefill } from './prefill.ts';
 import { buildCddPdf } from './export-pdf.ts';
 
 const CDD_ROLES = ['CDD_MAKER', 'CDD_CHECKER', 'BUSINESS_HEAD', 'COMPLIANCE_OFFICER', 'READ_ONLY_AUDITOR'];
@@ -279,7 +280,17 @@ export function cddRoutes(deps: Deps): Router {
       run(db, `INSERT INTO cdd_revisions (id, customer_id, org_id, revision_no, template_version_id, answers, state, maker_id, created_at)
                VALUES (?, ?, ?, 1, ?, '{}', 'DRAFT', ?, ?)`, revId, customerId, orgId, tv.id, user.id, t);
       run(db, 'UPDATE cdd_customers SET current_revision_id = ? WHERE id = ?', revId, customerId);
-      cddAudit(user, 'CDD_CREATED', customerId, { customerNumber, customerType, templateVersion: tv.version });
+      // "Create CDD" from Screening, Document Reader or Risk Assessment: start the draft with what is already known.
+      const prefill = readPrefill(req.body?.prefill);
+      let prefilled: string[] = [];
+      if (prefill) {
+        const def = definitionOf(tv.id);
+        const answers = buildPrefillAnswers(def, prefill);
+        run(db, 'UPDATE cdd_revisions SET answers = ? WHERE id = ?', JSON.stringify(answers), revId);
+        run(db, 'UPDATE cdd_customers SET display_label = ? WHERE id = ?', displayLabel(def, answers), customerId);
+        prefilled = changedFieldKeys(def, {}, answers);
+      }
+      cddAudit(user, 'CDD_CREATED', customerId, { customerNumber, customerType, templateVersion: tv.version, ...(prefilled.length ? { prefilledFields: prefilled, source: ['SCREENING', 'DOCUMENT_READER', 'RISK_CHECK'].includes(req.body?.source) ? req.body.source : null } : {}) });
       return customerId;
     });
     res.status(201).json(detail(res, id));
