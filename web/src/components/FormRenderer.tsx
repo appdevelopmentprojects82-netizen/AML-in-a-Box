@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FieldDef, SectionDef, TemplateDefinition } from '../api';
-import { CURRENCIES, PHONE_HELP, countryName, fmtDate, isShown, normalizePhone } from '../api';
+import { CURRENCIES, countryName, fmtDate, isShown } from '../api';
+import { DIAL, splitPhone } from '../dialcodes';
 
 export type Answers = Record<string, any>;
 export type ErrorMap = Record<string, string>;
@@ -73,16 +74,27 @@ export function DateInput({ value, set, noFuture }: { value: string; set: (v: st
   );
 }
 
-/** Phone: typed freely, tidied into +<country code><number> when the field is left; a number that cannot be tidied is flagged. */
-function PhoneInput({ value, set }: { value: string; set: (v: string) => void }) {
-  const [bad, setBad] = useState(false);
+/** Phone: a country drop-down with its dialling code, then the rest of the number. Stored as +<code><number>, for example +971551234567. */
+function PhoneInput({ value, set, countries }: { value: string; set: (v: string) => void; countries: string[] }) {
+  const parsed = splitPhone(value);
+  const [iso, setIso] = useState(parsed?.iso ?? 'AE');
+  const [rest, setRest] = useState(parsed?.rest ?? '');
+  // Follow a value changed elsewhere (a record loaded, or filled from a document) without disturbing what is being typed.
+  useEffect(() => {
+    const p = splitPhone(value);
+    if (p && (DIAL[iso] + rest) !== (DIAL[p.iso] + p.rest)) { setIso(p.iso); setRest(p.rest); }
+    if (!value && rest) setRest('');
+  }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
+  const push = (nextIso: string, nextRest: string) => set(nextRest ? `+${DIAL[nextIso]}${nextRest}` : '');
+  const list = [...new Set([...countries, 'AE'])].filter((c) => DIAL[c]).sort((a, b) => countryName(a).localeCompare(countryName(b)));
   return (
-    <>
-      <input type="tel" inputMode="tel" placeholder="+971551234567" value={value} maxLength={30}
-        onChange={(e) => { setBad(false); set(e.target.value); }}
-        onBlur={() => { const n = normalizePhone(value); if (n === null) setBad(true); else if (n !== value) set(n); }} />
-      <span className={bad ? 'err' : 'help'}>{bad ? `Not a valid phone number. ${PHONE_HELP}` : PHONE_HELP}</span>
-    </>
+    <div className="phonerow">
+      <select aria-label="Country code" value={iso} onChange={(e) => { setIso(e.target.value); push(e.target.value, rest); }}>
+        {list.map((c) => <option key={c} value={c}>+{DIAL[c]} {countryName(c)}</option>)}
+      </select>
+      <input type="tel" inputMode="numeric" aria-label="Phone number without the country code" placeholder="551234567" value={rest} maxLength={15}
+        onChange={(e) => { const d = e.target.value.replace(/\D/g, '').replace(/^0+/, ''); setRest(d); push(iso, d); }} />
+    </div>
   );
 }
 
@@ -176,13 +188,33 @@ function Input({ f, value, set, countries, docs }: { f: FieldDef; value: any; se
         </select>
       );
     default:
-      if (f.dataRole === 'PHONE') return <PhoneInput value={value ?? ''} set={set} />;
+      if (f.dataRole === 'PHONE') return <PhoneInput value={value ?? ''} set={set} countries={countries} />;
       return <input type="text" value={value ?? ''} maxLength={f.maxLength ?? 500} onChange={(e) => set(f.dataRole === 'NATIONAL_ID_NUMBER' ? e.target.value.replace(/[\s-]/g, '') : e.target.value)} />;
   }
 }
 
+/** Fills in calculated totals (the sum of an amount over the entries of a repeatable section). The server works them out again on every save. */
+export function withTotals(definition: TemplateDefinition, answers: Answers): Answers {
+  let out = answers;
+  for (const s of definition.sections) {
+    for (const f of s.fields) {
+      if (!f.sumOf || s.repeatable) continue;
+      const rows: any[] = Array.isArray(answers[f.sumOf.sectionId]) ? answers[f.sumOf.sectionId] : [];
+      const nums = rows.map((r) => r?.[f.sumOf!.fieldId]).filter((v) => typeof v === 'number') as number[];
+      const total = nums.length ? Math.round(nums.reduce((a, b) => a + b * 100, 0)) / 100 : undefined;
+      if ((out[s.id]?.[f.id] ?? undefined) !== total) {
+        const sec = { ...(out[s.id] ?? {}) };
+        if (total === undefined) delete sec[f.id]; else sec[f.id] = total;
+        out = { ...out, [s.id]: sec };
+      }
+    }
+  }
+  return out;
+}
+
 /** Renders any published template definition. Nothing about the fields is hard-coded here. */
-export function FormRenderer({ definition, answers, onChange, readOnly, errors = {}, countries, documents = [], hints = {} }: Props) {
+export function FormRenderer({ definition, answers, onChange: rawChange, readOnly, errors = {}, countries, documents = [], hints = {} }: Props) {
+  const onChange = rawChange ? (a: Answers) => rawChange(withTotals(definition, a)) : undefined;
   const fieldsOf = (s: SectionDef, item: any) => s.fields.filter((f) => (!f.deprecated || (readOnly && !isEmpty(item?.[f.id]))) && isShown(f, item));
 
   const block = (s: SectionDef, item: any, path: string, setItem: (next: any) => void) => {
@@ -206,7 +238,7 @@ export function FormRenderer({ definition, answers, onChange, readOnly, errors =
           return (
             <div key={f.id} className={`${err ? 'invalid' : ''}${hint ? ' filled-by-ai' : ''}`} style={f.type === 'longtext' ? { gridColumn: '1 / -1' } : undefined}>
               <label className="f">
-                {f.label} {f.required && <span className="req" title="Required">*</span>}
+                {f.label}{f.currencyFrom ? ` (${answers[f.currencyFrom.sectionId]?.[f.currencyFrom.fieldId] || 'choose the currency above'})` : ''} {f.required && <span className="req" title="Required">*</span>}
                 {f.help && <span className="help">{f.help}</span>}
                 {f.currencyFieldId ? (
                   <div className="amtrow">
@@ -214,7 +246,9 @@ export function FormRenderer({ definition, answers, onChange, readOnly, errors =
                       <option value="">Currency…</option>
                       {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
                     </select>
-                    <Input f={f} value={item?.[f.id]} set={(v) => setItem({ ...item, [f.id]: v })} countries={countries} docs={documents} />
+                    {f.sumOf
+                      ? <div className="computed">{typeof item?.[f.id] === 'number' ? amountText(item[f.id]) : '0.00'}</div>
+                      : <Input f={f} value={item?.[f.id]} set={(v) => setItem({ ...item, [f.id]: v })} countries={countries} docs={documents} />}
                   </div>
                 ) : <Input f={f} value={item?.[f.id]} set={(v) => setItem({ ...item, [f.id]: v })} countries={countries} docs={documents} />}
               </label>

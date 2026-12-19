@@ -8,19 +8,45 @@ export interface StructureOfficer { name: string; role: string; kind?: 'person' 
 export interface StructureLink { owner: string; owned: string; percent: number | null }
 export interface StructureInput { companyName: string; jurisdiction?: string; owners: StructureOwner[]; officers: StructureOfficer[]; links: StructureLink[] }
 
-export interface StructureNode { id: string; label: string; kind: 'person' | 'company' | 'placeholder'; subject: boolean; lines: string[]; level: number; x: number; y: number }
-export interface StructureEdge { from: string; to: string; label: string; style: 'ownership' | 'management' | 'missing' }
-export interface Structure { nodes: StructureNode[]; edges: StructureEdge[]; width: number; height: number; missing: string[] }
+/**
+ * One box of the chart. The chart is a tree with the subject company at the top; shareholders and their owners hang below it,
+ * and directors and officers hang below it too (dashed line). `edge` says how a box is joined to its parent.
+ */
+export interface TreeNode {
+  id: string; parentId: string | null; name: string; kind: 'person' | 'company' | 'placeholder' | 'blank';
+  role: string; percent: string; nationality: string; detail: string; edge: 'ownership' | 'management' | 'missing';
+}
+export interface Structure { nodes: TreeNode[]; missing: string[] }
+export interface PlacedNode extends TreeNode { x: number; y: number }
 
 export const BOX_W = 190;
-export const BOX_H = 82;
-const GAP_X = 26;
-const GAP_Y = 54;
+export const BOX_H = 104;
+export const GAP_X = 24;
+export const GAP_Y = 56;
 export const UPLOAD_HINT = 'Upload the relevant documents to complete the structure';
+
+/** Tidy tree layout: the leaves take consecutive slots, each parent is centred over its children, one row per level. The web app has the same function. */
+export function layoutTree(nodes: TreeNode[]): { placed: PlacedNode[]; width: number; height: number } {
+  const kids = new Map<string | null, TreeNode[]>();
+  for (const n of nodes) kids.set(n.parentId, [...(kids.get(n.parentId) ?? []), n]);
+  const x = new Map<string, number>(); const depth = new Map<string, number>();
+  let slot = 0; let maxDepth = 0;
+  const place = (n: TreeNode, d: number) => {
+    depth.set(n.id, d); maxDepth = Math.max(maxDepth, d);
+    const c = kids.get(n.id) ?? [];
+    if (c.length === 0) { x.set(n.id, slot * (BOX_W + GAP_X)); slot++; return; }
+    c.forEach((k) => place(k, d + 1));
+    x.set(n.id, (x.get(c[0].id)! + x.get(c[c.length - 1].id)!) / 2);
+  };
+  (kids.get(null) ?? []).forEach((r) => place(r, 0));
+  const placed = nodes.filter((n) => x.has(n.id)).map((n) => ({ ...n, x: x.get(n.id)!, y: depth.get(n.id)! * (BOX_H + GAP_Y) }));
+  return { placed, width: Math.max(1, slot) * (BOX_W + GAP_X) - GAP_X, height: (maxDepth + 1) * (BOX_H + GAP_Y) - GAP_Y };
+}
 
 const idOf = (n: string) => n.trim().toLowerCase().replace(/\s+/g, ' ');
 const COMPANY_WORDS = /\b(ltd|limited|llc|l\.l\.c|fze|fzc|fzco|fz-llc|inc|incorporated|corp|corporation|plc|gmbh|s\.a|sa|ag|bv|b\.v|nv|llp|lp|holdings?|company|co|trust|foundation|establishment|group|partners|fund|bank|trading)\b/i;
 const pct = (n: number) => `${Math.round(n * 100) / 100}%`;
+const num = (n: number) => String(Math.round(n * 100) / 100);
 
 export function buildStructure(input: StructureInput): Structure {
   type N = { id: string; label: string; kind: 'person' | 'company'; roles: string[]; nationality: string | null };
@@ -117,54 +143,44 @@ export function buildStructure(input: StructureInput): Structure {
   };
   walk(subjectId, 1, new Set([subjectId]));
 
-  // ---- node and edge lists
-  const out: Omit<StructureNode, 'x' | 'y' | 'level'>[] = [];
-  const outEdges: StructureEdge[] = [];
-  for (const n of nodes.values()) {
-    const isS = n.id === subjectId;
-    const lines: string[] = [];
-    if (isS) { lines.push(subjectName ? 'Subject company' : 'Name not available'); if (input.jurisdiction?.trim()) lines.push(input.jurisdiction.trim()); }
-    else {
-      const roles = [...n.roles];
-      const eff = effective.get(n.id);
-      if (n.kind === 'person' && eff !== undefined && eff >= 25 && !roles.some((r) => /ubo/i.test(r))) roles.push('UBO');
-      lines.push(roles.join(' · ') || (n.kind === 'company' ? 'Company' : 'Person'));
-      if (eff !== undefined && n.kind === 'person' && parentsOf(subjectId).every((e) => e.from !== n.id)) lines.push(`Effective ${pct(eff)} (calculated)`);
-      if (n.nationality) lines.push(n.nationality);
+  // ---- the tree: the subject at the top; owners (and their owners) below it; directors and officers below it as well
+  const out: TreeNode[] = [];
+  let seq = 0;
+  const nid = () => `n${++seq}`;
+  const detailOf = (n: N, isOwnerOfSubject: boolean) => {
+    const parts: string[] = [];
+    const eff = effective.get(n.id);
+    if (eff !== undefined && n.kind === 'person' && !isOwnerOfSubject) parts.push(`Effective ${pct(eff)} (calculated)`);
+    return parts.join(' · ');
+  };
+  const roleOf = (n: N) => {
+    const roles = [...n.roles];
+    const eff = effective.get(n.id);
+    if (n.kind === 'person' && eff !== undefined && eff >= 25 && !roles.some((r) => /ubo/i.test(r))) roles.push('UBO');
+    return roles.join(' · ') || (n.kind === 'company' ? 'Company' : 'Person');
+  };
+  const rootId = nid();
+  out.push({ id: rootId, parentId: null, name: S.label, kind: 'company', role: subjectName ? 'Subject company' : 'Name not available', percent: '', nationality: input.jurisdiction?.trim() ?? '', detail: '', edge: 'ownership' });
+  const addBelow = (entityId: string, treeId: string, seen: Set<string>) => {
+    for (const e of own.values()) {
+      if (e.to !== entityId || seen.has(e.from)) continue;
+      const n = nodes.get(e.from)!;
+      const id = nid();
+      out.push({
+        id, parentId: treeId, name: n.label, kind: n.kind, role: roleOf(n), percent: e.percent !== null ? num(e.percent) : '', nationality: n.nationality ?? '',
+        detail: [e.percent === null ? (e.text || '% not stated') : '', detailOf(n, entityId === subjectId)].filter(Boolean).join(' · '), edge: 'ownership',
+      });
+      addBelow(e.from, id, new Set([...seen, e.from]));
     }
-    out.push({ id: n.id, label: n.label, kind: n.kind, subject: isS, lines });
-  }
-  for (const e of own.values()) outEdges.push({ from: e.from, to: e.to, label: e.percent !== null ? pct(e.percent) : e.text || '% not stated', style: 'ownership' });
-  for (const o of officerEdges) outEdges.push({ from: subjectId, to: o.to, label: o.role, style: 'management' });
-  for (const p of placeholders) {
-    out.push({ id: p.id, label: p.title, kind: 'placeholder', subject: false, lines: [p.hint] });
-    outEdges.push(p.above ? { from: p.id, to: p.childId, label: '', style: 'missing' } : { from: p.childId, to: p.id, label: '', style: 'missing' });
-  }
-
-  // ---- levels: owners at the top, the subject below them, officers below the subject
-  const parents = new Map<string, string[]>();
-  for (const e of outEdges) parents.set(e.to, [...(parents.get(e.to) ?? []), e.from]);
-  const level = new Map<string, number>();
-  const depth = (id: string, seen: Set<string>): number => {
-    if (level.has(id)) return level.get(id)!;
-    if (seen.has(id)) return 0;
-    seen.add(id);
-    const ps = parents.get(id) ?? [];
-    const d = ps.length ? 1 + Math.max(...ps.map((p) => depth(p, seen))) : 0;
-    level.set(id, d);
-    return d;
+    for (const p of placeholders) {
+      if (p.childId !== entityId) continue;
+      out.push({ id: nid(), parentId: treeId, name: p.title, kind: 'placeholder', role: '', percent: '', nationality: '', detail: p.hint, edge: 'missing' });
+    }
   };
-  out.forEach((n) => depth(n.id, new Set()));
-  const maxLevel = Math.max(0, ...level.values());
-  const rows: string[][] = Array.from({ length: maxLevel + 1 }, () => []);
-  out.forEach((n) => rows[level.get(n.id) ?? 0].push(n.id));
-  const width = Math.max(1, ...rows.map((r) => r.length)) * (BOX_W + GAP_X) - GAP_X;
-  const pos = new Map<string, { x: number; y: number; level: number }>();
-  rows.forEach((row, lv) => {
-    const rowW = row.length * (BOX_W + GAP_X) - GAP_X;
-    row.forEach((id, i) => pos.set(id, { x: (width - rowW) / 2 + i * (BOX_W + GAP_X), y: lv * (BOX_H + GAP_Y), level: lv }));
-  });
-  return {
-    nodes: out.map((n) => ({ ...n, ...pos.get(n.id)! })), edges: outEdges, width, height: (maxLevel + 1) * (BOX_H + GAP_Y) - GAP_Y, missing,
-  };
+  addBelow(subjectId, rootId, new Set([subjectId]));
+  for (const o of officerEdges) {
+    const n = nodes.get(o.to)!;
+    out.push({ id: nid(), parentId: rootId, name: n.label, kind: n.kind, role: o.role, percent: '', nationality: n.nationality ?? '', detail: '', edge: 'management' });
+  }
+  return { nodes: out, missing };
 }

@@ -56,11 +56,34 @@ const MIN_ENTRIES: Record<ListSource, number> = { UN: 300, UAE: 100, OFAC: 5000,
 export type Fetcher = (url: string) => Promise<{ status: number; body: Buffer }>;
 export type RefreshResult = { outcome: 'CHANGED' | 'UNCHANGED' | 'FAILED'; message: string };
 
-export const defaultFetch: Fetcher = async (url) => {
-  const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(90_000), headers: { 'user-agent': 'AML-in-a-Box-prototype' } });
-  const body = Buffer.from(await res.arrayBuffer());
-  if (body.length > MAX_BYTES) throw new Error('Downloaded file is larger than the allowed size');
-  return { status: res.status, body };
+/**
+ * Downloads one file, following redirects by hand and keeping the cookies a site sets on the way. The EU list answers its
+ * first request with a redirect to the same address plus a session cookie; fetch's own redirect handling sends no cookie
+ * back, so it looped until it gave up ("redirect count exceeded") and the EU list never loaded.
+ */
+export const defaultFetch: Fetcher = async (startUrl) => {
+  const jar = new Map<string, string>();
+  const signal = AbortSignal.timeout(120_000);
+  let url = startUrl;
+  for (let hop = 0; hop < 10; hop++) {
+    const headers: Record<string, string> = { 'user-agent': 'AML-in-a-Box-prototype', accept: 'application/xml,text/xml,text/csv,*/*' };
+    if (jar.size) headers.cookie = [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
+    const res = await fetch(url, { redirect: 'manual', signal, headers });
+    for (const c of res.headers.getSetCookie?.() ?? []) {
+      const [pair] = c.split(';');
+      const i = pair.indexOf('=');
+      if (i > 0) jar.set(pair.slice(0, i).trim(), pair.slice(i + 1).trim());
+    }
+    if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
+      await res.arrayBuffer().catch(() => undefined);
+      url = new URL(res.headers.get('location')!, url).toString();
+      continue;
+    }
+    const body = Buffer.from(await res.arrayBuffer());
+    if (body.length > MAX_BYTES) throw new Error('Downloaded file is larger than the allowed size');
+    return { status: res.status, body };
+  }
+  throw new Error('Too many redirects');
 };
 
 export function latestVersion(db: Db, source: ListSource) {
@@ -123,8 +146,18 @@ export const refreshUnList = (db: Db, fetcher: Fetcher = defaultFetch): Promise<
 
 export const refreshOfacList = (db: Db, fetcher: Fetcher = defaultFetch): Promise<RefreshResult> =>
   refreshList(db, 'OFAC', async () => LIST_SOURCES.OFAC.url, 'OFAC', (b, x) => parseOfacSdn(b.toString('latin1'), (x ?? Buffer.alloc(0)).toString('latin1')), fetcher, OFAC_ALT_URL);
+/**
+ * The EU publishes its list through the Financial Sanctions Files (FSF) site. The shared public link used to work without
+ * an account; in December 2026 it started redirecting every request to the "EU Login" page. A free EU Login account can
+ * create its own download link (it carries a personal token). Set it as EU_SANCTIONS_URL and the list loads again.
+ */
+export const EU_LOGIN_MESSAGE = 'The EU site now asks for an EU Login. Create a free EU Login account, make your own download link on the EU Financial Sanctions Files page and set it as EU_SANCTIONS_URL. Until then the EU list is not screened.';
 export const refreshEuList = (db: Db, fetcher: Fetcher = defaultFetch): Promise<RefreshResult> =>
-  refreshList(db, 'EU', async () => LIST_SOURCES.EU.url, 'EU', (b) => parseEuList(b.toString('utf8')), fetcher);
+  refreshList(db, 'EU', async () => process.env.EU_SANCTIONS_URL?.trim() || LIST_SOURCES.EU.url, 'EU', (b) => {
+    const text = b.toString('utf8');
+    if (!text.includes('<sanctionEntity') && /EU Login|ecas\.ec\.europa\.eu/i.test(text.slice(0, 20000))) throw new Error(EU_LOGIN_MESSAGE);
+    return parseEuList(text);
+  }, fetcher);
 export const refreshUkList = (db: Db, fetcher: Fetcher = defaultFetch): Promise<RefreshResult> =>
   refreshList(db, 'UK', async () => LIST_SOURCES.UK.url, 'UK', (b) => parseUkList(b.toString('utf8')), fetcher);
 

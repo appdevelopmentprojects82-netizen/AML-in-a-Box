@@ -19,6 +19,15 @@ export interface SectionDef { title: string; repeat: string; fields: FieldDef[] 
 export interface FormDef { name: string; sections: SectionDef[] }
 export const FORMS: Record<string, FormDef> = JSON.parse(fs.readFileSync(new URL('./forms/fields.json', import.meta.url), 'utf8'));
 export const REPORT_CODES = Object.keys(FORMS);
+/** One short line per report type, shown under the report-type dropdown. Wording follows the kit's instructions for each form. */
+export const REPORT_DESCRIPTIONS: Record<string, string> = {
+  SAR: 'Suspicious Activity Report: suspicious conduct and its chronology, including attempted activity, where no specific reportable transaction is identified.',
+  STR: 'Suspicious Transaction Report: identified transactions that raise suspicion, with the parties, dates, values and the grounds for suspicion.',
+  CNMR: 'Confirmed Name Match Report: a confirmed match to a sanctions list entry, with the identifiers, the action taken and any assets held.',
+  PNMR: 'Partial Name Match Report: a potential list match that is still unresolved, with the comparison, why it is unresolved and any suspension.',
+  DPMSR: 'Dealers in Precious Metals and Stones Report: cash transactions with individuals, and cash or wire transactions with companies, from AED 55,000.',
+  REAR: 'Real Estate Activity Report: a freehold property sale or purchase, including cash of AED 55,000 or more or payment in virtual assets.',
+};
 export const TEMPLATE_VERSION = '1.0';
 export const RULE_VERSION = 'internal-prompts-1.0 (from the DNFBP kit; verify current supervisor circulars and portal rules before relying on them)';
 export const APPROVER_ROLES = ['CDD_CHECKER', 'BUSINESS_HEAD', 'COMPLIANCE_OFFICER'];
@@ -150,6 +159,21 @@ export function reportDto(db: Db, r: any, nm = names(db, r.org_id)) {
   };
 }
 
+/** A report that was never submitted can be deleted for good by the maker who started it; anything submitted stays on record. */
+export function deleteGoamlDraft(db: Db, actor: AuthUser, id: string): boolean {
+  return tx(db, () => {
+    const r = one(db, 'SELECT * FROM m07_reports WHERE id = ? AND org_id = ?', id, actor.orgId);
+    if (!r) return false;
+    if (!actor.roles.includes('CDD_MAKER')) throw bad('Only a maker can delete a draft');
+    if (r.created_by !== actor.id) throw bad('Only the maker who started this draft can delete it');
+    if (r.status !== 'DRAFT' || r.submitted_at) throw conflict('NOT_A_DRAFT', 'Only a draft that has never been submitted can be deleted');
+    run(db, 'DELETE FROM m07_report_revisions WHERE report_id = ?', id);
+    run(db, 'DELETE FROM m07_reports WHERE id = ?', id);
+    audit(db, { orgId: actor.orgId, actor, category: 'CDD', action: 'GOAML_DRAFT_DELETED', objectType: 'GOAML', objectId: id, details: { code: r.report_code, reference: r.reference } });
+    return true;
+  });
+}
+
 export function latestRevision(db: Db, reportId: string, revisionNo?: number) {
   return revisionNo
     ? one(db, 'SELECT * FROM m07_report_revisions WHERE report_id = ? AND revision_no = ?', reportId, revisionNo)
@@ -189,7 +213,8 @@ export function createGoamlReport(db: Db, actor: AuthUser, opts: { code: string;
   const id = newId();
   tx(db, () => {
     const year = new Date().getUTCFullYear();
-    const n = (one(db, `SELECT COUNT(*) AS n FROM m07_reports WHERE org_id = ? AND report_code = ? AND reference LIKE ?`, orgId, opts.code, `${opts.code}-${year}-%`)?.n ?? 0) + 1;
+    // The highest number used so far, plus one: counting rows would reuse a number after a draft was deleted and collide with a later report.
+    const n = (one(db, `SELECT COALESCE(MAX(CAST(substr(reference, length(?) + 1) AS INTEGER)), 0) AS n FROM m07_reports WHERE org_id = ? AND report_code = ? AND reference LIKE ?`, `${opts.code}-${year}-`, orgId, opts.code, `${opts.code}-${year}-%`)?.n ?? 0) + 1;
     const reference = `${opts.code}-${year}-${String(n).padStart(4, '0')}`;
     run(db, `INSERT INTO m07_reports (id, org_id, reference, report_code, customer_id, customer_number, status, template_version, rule_version, created_by, created_at, updated_at, source_alert_id)
              VALUES (?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?)`, id, orgId, reference, opts.code, opts.customerId ?? null, idn?.customerNumber ?? null, TEMPLATE_VERSION, RULE_VERSION, actor.id, now(), now(), opts.sourceAlertId ?? null);

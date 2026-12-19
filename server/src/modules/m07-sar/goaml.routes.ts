@@ -9,7 +9,7 @@ import type { Deps } from '../../platform/http.ts';
 import { getCddIdentityV1, listCustomerDocumentsV1, visibleCddCustomersV1 } from '../m01-cdd/contracts.ts';
 import { DOC_CATEGORIES } from '../m01-cdd/documents.ts';
 import { searchCustomers } from '../m15-360/db360.routes.ts';
-import { APPROVER_ROLES, FORMS, REPORT_CODES, STATUS_TEXT, canSeeReport, createGoamlReport, decideReport, latestRevision, reportDto, reportQueue, saveReport, submitReport, validatePayload } from './goaml.ts';
+import { APPROVER_ROLES, FORMS, REPORT_CODES, REPORT_DESCRIPTIONS, STATUS_TEXT, canSeeReport, createGoamlReport, decideReport, deleteGoamlDraft, latestRevision, reportDto, reportQueue, saveReport, submitReport, validatePayload } from './goaml.ts';
 import { renderDocx, renderPdf } from './goaml-export.ts';
 
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -41,11 +41,12 @@ export function goamlRoutes(deps: Deps): Router {
         canDecide: user.roles.some((x) => APPROVER_ROLES.includes(x)) && rep.status === 'PENDING_APPROVAL' && rep.created_by !== user.id,
         selfApprovalBlocked: user.roles.some((x) => APPROVER_ROLES.includes(x)) && rep.status === 'PENDING_APPROVAL' && rep.created_by === user.id,
         canExport: rep.status === 'APPROVED',
+        canDelete: user.roles.includes('CDD_MAKER') && rep.created_by === user.id && rep.status === 'DRAFT' && !rep.submitted_at,
       },
     };
   };
 
-  r.get('/forms', (_req, res) => res.json({ templateVersion: '1.0', forms: FORMS }));
+  r.get('/forms', (_req, res) => res.json({ templateVersion: '1.0', forms: Object.fromEntries(Object.entries(FORMS).map(([k, f]) => [k, { ...f, description: REPORT_DESCRIPTIONS[k] ?? '' }])) }));
   r.get('/customers', (req, res) => res.json(searchCustomers(db, tenantOf(res), currentUser(res), str(req.query.q, 'q', { min: 2, max: 100 }), 20)));
   r.get('/queue', (_req, res) => res.json(reportQueue(db, tenantOf(res), currentUser(res))));
 
@@ -80,6 +81,11 @@ export function goamlRoutes(deps: Deps): Router {
     const rep = load(res, String(req.params.id));
     saveReport(db, currentUser(res), rep.id, req.body?.payload);
     res.json(view(res, load(res, rep.id)));
+  });
+
+  r.delete('/:id', maker, (req, res) => {
+    if (!deleteGoamlDraft(db, currentUser(res), String(req.params.id))) throw notFound();
+    res.status(204).end();
   });
 
   r.post('/:id/submit', maker, (req, res) => {

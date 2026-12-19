@@ -49,6 +49,7 @@ export interface FieldDef {
   options?: { value: string; label: string }[]; min?: number; max?: number; maxLength?: number;
   showInList?: boolean; deprecated?: boolean; noFuture?: boolean; format?: 'amount'; riskRole?: string;
   dataRole?: string; currencyFieldId?: string; showIf?: { fieldId: string; equals: string };
+  sumOf?: { sectionId: string; fieldId: string }; currencyFrom?: { sectionId: string; fieldId: string };
 }
 export interface SectionDef { id: string; title: string; repeatable: boolean; minItems?: number; maxItems?: number; fields: FieldDef[] }
 export interface DocCategoryDef { id: string; label: string; required: boolean; deprecated?: boolean }

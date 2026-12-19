@@ -75,6 +75,10 @@ export interface FieldDef {
   currencyFieldId?: string;
   /** Show (and require) this field only when another field of the same section has this value. For a yes/no field use "true" or "false". */
   showIf?: { fieldId: string; equals: string };
+  /** An amount field that is calculated, never typed: the total of one amount field over all entries of a repeatable section. The server recomputes it on every save. */
+  sumOf?: { sectionId: string; fieldId: string };
+  /** repeatable-section amount fields: shows the currency chosen in a currency field of another section, beside the label. Display only. */
+  currencyFrom?: { sectionId: string; fieldId: string };
 }
 export interface SectionDef {
   id: string;
@@ -222,6 +226,13 @@ export function normalizeDefinition(input: unknown): { definition: TemplateDefin
         else if (dataRolesSeen.has(dr)) errors.push(`${fw}: another field already has the data role ${dr}`);
         else { field.dataRole = dr; dataRolesSeen.add(dr); }
       }
+      for (const key of ['sumOf', 'currencyFrom'] as const) {
+        const ref = (f as any)[key];
+        if (ref === undefined || ref === null) continue;
+        if (!isObj(ref) || typeof ref.sectionId !== 'string' || !ID_RE.test(ref.sectionId) || typeof ref.fieldId !== 'string' || !ID_RE.test(ref.fieldId)) errors.push(`${fw}: ${key} is not valid`);
+        else if (type !== 'number' || field.format !== 'amount') errors.push(`${fw}: ${key} needs an amount field`);
+        else field[key] = { sectionId: ref.sectionId, fieldId: ref.fieldId };
+      }
       if (f.showIf !== undefined && f.showIf !== null) {
         const si = f.showIf as any;
         if (!isObj(si) || typeof si.fieldId !== 'string' || !ID_RE.test(si.fieldId) || typeof si.equals !== 'string' || si.equals.length > 60 || si.fieldId === fid) errors.push(`${fw}: the "show only when" condition is not valid`);
@@ -235,6 +246,22 @@ export function normalizeDefinition(input: unknown): { definition: TemplateDefin
       section.fields.push(field);
     }
     definition.sections.push(section);
+  }
+
+  // Cross-section references (calculated totals, currency shown from another section) can only be checked once every section is known.
+  for (const sec of definition.sections) {
+    for (const f of sec.fields) {
+      if (f.sumOf) {
+        const t = definition.sections.find((x) => x.id === f.sumOf!.sectionId);
+        const tf = t?.fields.find((x) => x.id === f.sumOf!.fieldId);
+        if (!t || !t.repeatable || !tf || tf.type !== 'number' || tf.format !== 'amount' || sec.repeatable) errors.push(`Section "${sec.title}", field "${f.label}": a calculated total must add up an amount field of a repeatable section`);
+      }
+      if (f.currencyFrom) {
+        const t = definition.sections.find((x) => x.id === f.currencyFrom!.sectionId);
+        const tf = t?.fields.find((x) => x.id === f.currencyFrom!.fieldId);
+        if (!t || t.repeatable || !tf || tf.type !== 'currency') errors.push(`Section "${sec.title}", field "${f.label}": the currency must come from a currency field of an ordinary section`);
+      }
+    }
   }
 
   const cats = Array.isArray(input.documentCategories) ? input.documentCategories : [];
@@ -399,6 +426,17 @@ export function validateAnswers(
       else seen.add(itemId);
       return { _id: itemId, ...out };
     });
+  }
+
+  // Calculated totals: whatever was sent is ignored and the total is worked out here from the entries.
+  for (const s of def.sections) {
+    for (const f of s.fields) {
+      if (!f.sumOf || s.repeatable) continue;
+      const rows = Array.isArray(clean[f.sumOf.sectionId]) ? (clean[f.sumOf.sectionId] as Record<string, unknown>[]) : [];
+      const nums = rows.map((r) => r[f.sumOf!.fieldId]).filter((v): v is number => typeof v === 'number');
+      const sec = clean[s.id] as Record<string, unknown>;
+      if (nums.length) sec[f.id] = Math.round(nums.reduce((a, b) => a + b * 100, 0)) / 100; else delete sec[f.id];
+    }
   }
 
   if (submit) {

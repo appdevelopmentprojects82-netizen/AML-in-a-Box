@@ -34,6 +34,11 @@ export function WatchlistPage() {
     setError(null); setMsg('');
     try { await api('POST', `/firm/watchlist/${it.id}/decide`, { decision, note }); setMsg(decision === 'APPROVE' ? 'Approved. The entry is now searched by every screening.' : 'Rejected.'); load(); } catch (err) { setError(err); }
   };
+  const deleteDraft = async (it: any) => {
+    if (!window.confirm(`Delete ${it.number} (${it.name}) permanently? It is still waiting for approval, so nothing has used it yet. This cannot be undone.`)) return;
+    setError(null); setMsg('');
+    try { await api('DELETE', `/firm/watchlist/${it.id}/draft`); setMsg('Deleted.'); load(); } catch (err) { setError(err); }
+  };
   const remove = async (it: any) => {
     const reason = window.prompt(`Remove "${it.name}" from the watchlist? Give the reason for removing it (kept in the record):`);
     if (reason === null) return;
@@ -102,6 +107,7 @@ export function WatchlistPage() {
                 <td className="nowrap small">{fmt(it.createdAt)}<div className="muted">{it.createdBy}</div></td>
                 <td className="nowrap">
                   {it.status === 'PENDING_APPROVAL' && d.canApprove && it.createdBy !== me.displayName && <><button className="sm primary" onClick={() => decide(it, 'APPROVE')}>Approve</button> <button className="sm" onClick={() => decide(it, 'REJECT')}>Reject</button> </>}
+                  {it.status === 'PENDING_APPROVAL' && !it.sourceAlertId && it.createdById === me.id && <button className="sm danger" onClick={() => deleteDraft(it)}>Delete</button>}
                   {d.canRemove && it.status !== 'REJECTED' && <button className="sm" onClick={() => remove(it)}>Remove</button>}
                 </td>
               </tr>

@@ -194,3 +194,43 @@ details.collapse .collapse-body { padding: 14px 16px 16px; }
 .profile-pop .switch button { margin-top: 0; text-align: center; }
 .bar .profile-pop .switch button.on { background: #14233b; color: #fff; border-color: #14233b; }
 button.danger { background: #fff; color: var(--bad); border: 1px solid var(--bad); } button.danger:hover { background: #fde0dd; }
+
+/* ---- editable company structure ---- */
+.sed-wrap { overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: #f8fafd; margin-top: 12px; padding: 10px 6px 30px; }
+.sed { position: relative; margin: 0 auto; }
+.sed-lines { position: absolute; left: 0; top: 0; pointer-events: none; }
+.sbox { position: absolute; box-sizing: border-box; background: #fff; border: 1.5px solid #14233b; border-radius: 10px; padding: 5px 6px 16px; display: flex; flex-direction: column; align-items: stretch; box-shadow: 0 1px 3px rgba(20, 35, 59, .12); }
+.sbox.co { background: #eef2f8; }
+.sbox.root { background: #14233b; border-width: 2px; }
+.sbox.ph { background: #fffbeb; border: 1.5px dashed #b45309; }
+.sbox input, .sbox textarea { width: 100%; box-sizing: border-box; border: 1px solid transparent; background: transparent; padding: 0 3px; margin: 0; font: inherit; text-align: center; color: #14233b; border-radius: 4px; resize: none; user-select: text; }
+.sbox input:hover, .sbox textarea:hover { border-color: #c5d0e3; background: rgba(255, 255, 255, .7); }
+.sbox input:focus, .sbox textarea:focus { outline: none; border-color: #2f5fb3; background: #fff; color: #14233b; }
+.sbox .sname { font-size: 12.5px; font-weight: 700; line-height: 1.2; height: 32px; overflow: hidden; }
+.sbox .srole, .sbox .snat { font-size: 11px; line-height: 1.3; height: 16px; opacity: .9; }
+.sbox .shint { font-size: 9.5px; line-height: 1.2; color: #92400e; height: 40px; margin-top: 0; overflow: hidden; }
+.sbox.ph .sname { color: #92400e; font-size: 11.5px; }
+.sbox.root input, .sbox.root textarea { color: #fff; }
+.sbox.root input:focus, .sbox.root textarea:focus { color: #14233b; }
+.sbox.root input::placeholder, .sbox.root textarea::placeholder { color: #aebbd2; }
+.spct { text-align: center; font-weight: 800; font-size: 15px; color: #0b6b3a; line-height: 20px; height: 20px; }
+.spct input { width: 56px; display: inline-block; font-size: 15px; font-weight: 800; color: #0b6b3a; text-align: right; }
+.sdel { position: absolute; top: -9px; right: -9px; width: 20px; height: 20px; padding: 0; line-height: 17px; border-radius: 50%; border: 1px solid #b42318; background: #fff; color: #b42318; font-size: 15px; font-weight: 700; cursor: pointer; }
+.sdel:hover { background: #b42318; color: #fff; }
+.sadd { position: absolute; left: 50%; bottom: -12px; transform: translateX(-50%); width: 24px; height: 24px; padding: 0; line-height: 21px; border-radius: 50%; border: 2px solid #fff; background: #2f5fb3; color: #fff; font-size: 17px; font-weight: 700; cursor: pointer; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); z-index: 2; }
+.sadd:hover { background: #14233b; }
+.smenu { position: absolute; left: 50%; top: 100%; margin-top: 16px; transform: translateX(-50%); z-index: 5; background: #fff; border: 1px solid #14233b; border-radius: 8px; box-shadow: 0 6px 18px rgba(0, 0, 0, .2); padding: 4px; display: flex; flex-direction: column; min-width: 170px; }
+.smenu button { text-align: left; border: 0; background: transparent; padding: 7px 10px; border-radius: 6px; font-size: 13px; cursor: pointer; color: #14233b; }
+.smenu button:hover { background: #eef2f8; }
+
+.phonerow { display: grid; grid-template-columns: minmax(150px, 1fr) 1.2fr; gap: 8px; margin-top: 4px; }
+.phonerow select, .phonerow input { margin-top: 0; }
+.computed { margin-top: 4px; padding: 9px 12px; background: #eef2f8; border: 1px dashed #9db0cf; border-radius: 8px; font-weight: 700; text-align: right; color: #14233b; }
+
+/* case page: the right-hand column stays in view while the form scrolls */
+.sidecol { position: sticky; top: 12px; align-self: start; max-height: calc(100vh - 24px); overflow-y: auto; padding-right: 2px; }
+.sidecol .card { margin-bottom: 12px; }
+.side-actions label.f select, .side-actions input[type=file] { width: 100%; }
+.side-actions .side-step { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+button.block { display: block; width: 100%; }
+@media (max-width: 1000px) { .sidecol { position: static; max-height: none; } }

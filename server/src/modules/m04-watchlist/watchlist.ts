@@ -19,7 +19,7 @@ export const WATCH_APPROVER_ROLES = ['CDD_CHECKER', 'BUSINESS_HEAD', 'COMPLIANCE
 export interface WatchEntry {
   status: WatchStatus; decidedBy: string | null; decidedAt: string | null; decisionNote: string | null; sourceAlertId: string | null;
   id: string; number: string; name: string; passportNo: string | null; nationalId: string | null; dateOfBirth: string | null; address: string | null;
-  nationality: string | null; placeOfBirth: string | null; restriction: Restriction; reason: string; createdAt: string; createdBy: string | null;
+  nationality: string | null; placeOfBirth: string | null; restriction: Restriction; reason: string; createdAt: string; createdBy: string | null; createdById: string | null;
 }
 const KNOWN = new Set(COUNTRY_CODES);
 const alnum = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -30,7 +30,7 @@ export const watchNumber = (n: number | null | undefined) => `WL${String(n ?? 0)
 
 const dto = (r: any, who?: Map<string, string>): WatchEntry => ({
   id: r.id, number: watchNumber(r.number), name: r.name, passportNo: r.passport_no, nationalId: r.national_id, dateOfBirth: r.date_of_birth, address: r.address, nationality: r.nationality,
-  placeOfBirth: r.place_of_birth, restriction: r.restriction, reason: r.reason, createdAt: r.created_at, createdBy: r.created_by ? (who?.get(r.created_by) ?? 'user') : null,
+  placeOfBirth: r.place_of_birth, restriction: r.restriction, reason: r.reason, createdAt: r.created_at, createdBy: r.created_by ? (who?.get(r.created_by) ?? 'user') : null, createdById: r.created_by ?? null,
   status: r.status, decidedBy: r.decided_by ? (who?.get(r.decided_by) ?? 'user') : null, decidedAt: r.decided_at, decisionNote: r.decision_note, sourceAlertId: r.source_alert_id,
 });
 
@@ -101,6 +101,22 @@ export function decideWatchEntry(db: Db, actor: AuthUser, id: string, decision: 
   });
   const r = one(db, 'SELECT * FROM m04_watchlist WHERE id = ? AND org_id = ?', id, actor.orgId);
   return r ? dto(r) : null;
+}
+
+/**
+ * An entry still waiting for a checker is the maker's unfinished work: the person who added it can delete it for good.
+ * Once a checker has decided, or when it came from an alert closure, it stays on record (it can only be removed with a reason).
+ */
+export function deleteWatchDraft(db: Db, actor: AuthUser, id: string): boolean {
+  return tx(db, () => {
+    const e = one(db, 'SELECT * FROM m04_watchlist WHERE id = ? AND org_id = ? AND removed_at IS NULL', id, actor.orgId);
+    if (!e) return false;
+    if (e.created_by !== actor.id) throw bad('Only the person who added this entry can delete it');
+    if (e.status !== 'PENDING_APPROVAL' || e.source_alert_id) throw conflict('NOT_A_DRAFT', 'Only an entry that is still waiting for approval can be deleted');
+    run(db, 'DELETE FROM m04_watchlist WHERE id = ?', id);
+    audit(db, { orgId: actor.orgId, actor, category: 'CDD', action: 'WATCHLIST_DRAFT_DELETED', objectType: 'WATCHLIST', objectId: id, details: { number: watchNumber(e.number) } });
+    return true;
+  });
 }
 
 export function removeWatchEntry(db: Db, actor: AuthUser, id: string, reason: string): boolean {

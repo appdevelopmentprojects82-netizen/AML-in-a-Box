@@ -5,8 +5,8 @@ import { ErrorNote, useSession } from '../App';
 import { Organogram } from '../components/Organogram';
 import { CreateCddButton } from '../components/CreateCddButton';
 import type { PrefillParty } from '../components/CreateCddButton';
-import { StructureChart } from '../components/StructureChart';
-import type { Structure } from '../components/StructureChart';
+import { StructureEditor } from '../components/StructureEditor';
+import type { TreeNode } from '../components/StructureEditor';
 
 const LABELS: Record<string, string> = {
   fullName: 'Name as per passport / ID', dateOfBirth: 'Date of birth', placeOfBirth: 'Place of birth', nationality: 'Nationality', passportNumber: 'Passport number',
@@ -40,7 +40,7 @@ export function DocReaderPage() {
   const [owners, setOwners] = useState<{ name: string; percent: string; nationality: string; kind: string | null; roles: string[]; percentText: string }[]>([]);
   const [officers, setOfficers] = useState<{ name: string; role: string; nationality: string; kind: string | null }[]>([]);
   const [hasCorporateDocs, setHasCorporateDocs] = useState(false);
-  const [structure, setStructure] = useState<Structure | null>(null);
+  const [structure, setStructure] = useState<{ nodes: TreeNode[]; missing: string[] } | null>(null);
   const [structBusy, setStructBusy] = useState(false);
   const [links, setLinks] = useState<{ owner: string; owned: string; percent: number | null }[]>([]);
   const [docs, setDocs] = useState<any[]>([]);
@@ -81,7 +81,7 @@ export function DocReaderPage() {
       fields: rows.filter((r) => r.value.trim()).map((r) => ({ label: r.label, value: r.value, confidence: r.confidence, edited: r.value !== r.original, warnings: r.warnings })),
       owners: owners.filter((o) => o.name.trim()).map((o) => ({ name: o.name, percent: o.percent === '' ? null : Number(o.percent), nationality: o.nationality })),
       links, sources: docs.map((d) => d.fileName),
-      ...(structure ? { ...structurePayload(), structure: true } : {}),
+      ...(structure ? { ...structurePayload(), structureNodes: structure.nodes, structureMissing: structure.missing } : {}),
     }, 'document-reader-report.pdf').catch(setError);
   };
   const cddFields = () => {
@@ -189,16 +189,9 @@ export function DocReaderPage() {
 
               <h3 style={{ marginTop: 18 }}>Company structure</h3>
               {hasCorporateDocs
-                ? <><p className="muted small" style={{ marginTop: 0 }}>Draws the full structure from the details above: owners at the top, the company, then directors. Anything that is not available is shown as an empty dashed box that says which documents to upload. Change the details and press the button again to redraw.</p>
-                    <button className="primary" type="button" disabled={structBusy} onClick={generateStructure}>{structBusy ? 'Drawing…' : structure ? 'Redraw the company structure' : 'Generate company structure'}</button></>
+                ? <button className="primary" type="button" disabled={structBusy} onClick={() => { if (structure && !window.confirm('Draw the chart again from the tables above? Changes you made to the boxes will be replaced.')) return; generateStructure(); }}>{structBusy ? 'Drawing…' : structure ? 'Redraw the company structure' : 'Generate company structure'}</button>
                 : <div className="notice info" style={{ marginBottom: 0 }}>Upload incorporation documents (trade licence, certificate of incorporation, certificate of incumbency, MoA/AoA, share certificate, register of members or a registry page) to generate the company structure.</div>}
-              {structure && (
-                <>
-                  <StructureChart s={structure} />
-                  <p className="muted small" style={{ margin: '4px 0 0' }}>Solid lines are ownership, dashed lines are management or information that is not available. “Effective” percentages are calculated by multiplying along each chain; they are only shown when every step has a percentage.</p>
-                  {structure.missing.length > 0 && <div className="notice warn" style={{ marginTop: 10, marginBottom: 0 }}><b>Not available yet</b>{structure.missing.map((m, i) => <div key={i}>• {m}</div>)}</div>}
-                </>
-              )}
+              {structure && <StructureEditor nodes={structure.nodes} onChange={(nodes) => setStructure({ ...structure, nodes })} />}
               {!structure && links.length > 0 && <><h3 style={{ marginTop: 18 }}>Ownership found in the documents</h3><Organogram links={links} /></>}
             </div>
           )}

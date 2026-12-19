@@ -44,7 +44,7 @@ test('Y01 Create CDD (individual): the draft starts with the values given, match
   assert.equal(a.identity.nationality, 'PK', 'a country name becomes its code');
   assert.equal(a.identity.passport_number, 'AB1234567');
   assert.equal(a.identity.national_id_number, '3520112345671', 'national IDs are stored without dashes');
-  assert.equal(a.identity.residential_address, 'Dubai Marina');
+  assert.equal(a.identity.address_line1, 'Dubai Marina');
   assert.equal(a.relationship.payment_mode, 'cash');
   assert.equal(a.relationship.currency, 'AED', 'currency codes are upper-cased');
   assert.equal(a.risk_questions.cash_use, true);
@@ -68,7 +68,7 @@ test('Y02 Create CDD: values the form would refuse are dropped, so the draft alw
   assert.equal(a.identity.nationality, undefined);
   assert.equal(a.relationship.payment_mode, undefined);
   assert.equal(a.relationship.currency, undefined);
-  assert.equal(a.identity.residential_address, undefined, 'too long for the field: dropped');
+  assert.equal(a.identity.address_line1, undefined, 'too long for the field: dropped');
   assert.equal((await maker.client.post('/firm/cdd', { customerType: 'INDIVIDUAL', prefill: 'nonsense' })).status, 201, 'a malformed prefill just starts an empty draft');
   assert.equal((await checker.client.post('/firm/cdd', { customerType: 'INDIVIDUAL', prefill: { fields: { FULL_NAME: 'X Y' } } })).status, 403, 'only a maker can create a CDD');
 });
@@ -138,4 +138,31 @@ test('Y05 quick risk check then Create CDD: the same answers start the CDD and t
   const run = await maker.client.post(`/firm/risk/customers/${created.body.customer.id}/assess`, {});
   assert.ok([200, 201].includes(run.status), JSON.stringify(run.body));
   assert.equal(run.body.overall, quick.body.overall, 'the full assessment of the prefilled draft gives the quick-check rating');
+});
+
+test('Z01 CDD forms: phone is stored as +code number, the address is split with mandatory lines, the company form carries the UBO experience, sources of income add up', async () => {
+  const ind = DEMO_INDIVIDUAL.sections.flatMap((s) => s.fields);
+  assert.equal(ind.find((f) => f.id === 'second_nationality')!.label, 'Second nationality (if dual national)');
+  assert.equal(ind.find((f) => f.id === 'national_id_number')!.label, 'National ID (no dashes)');
+  assert.ok(!ind.some((f) => ['source_of_funds', 'source_of_funds_detail', 'other_source_of_income', 'residential_address'].includes(f.id)), 'the old fields are gone');
+  assert.ok(!ind.some((f) => /Demo: use made-up|Dashes and spaces/.test(f.help ?? '')), 'the helper texts are removed');
+  const need = (id: string) => ind.find((f) => f.id === id)!.required;
+  assert.deepEqual([need('address_line1'), need('address_line2'), need('city'), need('state'), need('address_country')], [true, false, true, false, true]);
+  assert.equal(need('source_of_wealth'), true);
+  assert.ok(DEMO_COMPANY.sections.flatMap((s) => s.fields).some((f) => f.id === 'ubo_experience'), 'the company form asks for the experience of the UBOs');
+  assert.ok(DEMO_COMPANY.sections.flatMap((s) => s.fields).some((f) => f.id === 'registered_city' && f.required), 'the company address is split like the individual one');
+
+  const created = await maker.client.post('/firm/cdd', { customerType: 'INDIVIDUAL', prefill: { fields: { PHONE: '+44 7700 900123', FULL_NAME: 'Phone Pat' } } });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.equal(created.body.revision.answers.identity.phone, '+447700900123');
+});
+
+test('Z02 a draft cannot be saved with sources of income that are not amounts, and the total ignores whatever was typed', async () => {
+  const c = await maker.client.post('/firm/cdd', { customerType: 'INDIVIDUAL' });
+  const first = await maker.client.req('PATCH', `/firm/cdd/${c.body.customer.id}/draft`, { answers: { funds: { annual_income_currency: 'USD', annual_income: 999 },
+    income_sources: [{ _id: 'a', income_source: 'business', income_amount: 250000 }, { _id: 'b', income_source: 'inheritance', income_amount: 50000.25 }] }, expectedRowVersion: c.body.customer.rowVersion });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.equal(first.body.revision.answers.funds.annual_income, 300000.25);
+  const bad = await maker.client.req('PATCH', `/firm/cdd/${c.body.customer.id}/draft`, { answers: { income_sources: [{ _id: 'a', income_source: 'lottery', income_amount: 5 }] }, expectedRowVersion: first.body.customer.rowVersion });
+  assert.equal(bad.status, 422, 'a source that is not in the list is refused');
 });

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { requireRole } from '../../platform/auth.ts';
 import { bad, currentUser, notFound, str, tenantOf } from '../../platform/http.ts';
 import type { Deps } from '../../platform/http.ts';
-import { WATCH_APPROVER_ROLES, addWatchEntry, decideWatchEntry, listWatchlist, removeWatchEntry, watchApprovals } from './watchlist.ts';
+import { WATCH_APPROVER_ROLES, addWatchEntry, decideWatchEntry, deleteWatchDraft, listWatchlist, removeWatchEntry, watchApprovals } from './watchlist.ts';
 
 /** M04 Internal Watchlist API. Tenant always comes from the session. */
 export function watchlistRoutes(deps: Deps): Router {
@@ -31,6 +31,11 @@ export function watchlistRoutes(deps: Deps): Router {
     res.json(e);
   });
   r.post('/', writers, (req, res) => res.status(201).json(addWatchEntry(db, currentUser(res), req.body)));
+  /** The person who added an entry deletes it while it is still waiting for a checker. */
+  r.delete('/:id/draft', writers, (req, res) => {
+    if (!deleteWatchDraft(db, currentUser(res), String(req.params.id))) throw notFound();
+    res.status(204).end();
+  });
   r.delete('/:id', removers, (req, res) => {
     const reason = str(req.body?.reason ?? 'Removed', 'reason', { min: 3, max: 500 });
     if (!removeWatchEntry(db, currentUser(res), String(req.params.id), reason)) throw notFound();

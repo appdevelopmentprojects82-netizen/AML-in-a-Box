@@ -37,11 +37,11 @@ const answersFor = (name: string, over: Record<string, any> = {}) => ({
   business: { business_sector: 'real_estate', re_transaction: 'purchase', re_property_type: 'residential' },
   identity: { full_name: name, date_of_birth: '1985-03-12', place_of_birth: 'London', nationality: 'GB', country_of_residence: 'AE', passport_number: 'X1234567',
     passport_issue_date: '2020-01-01', passport_expiry_date: '2030-01-01', national_id_number: '784-1985-1234567-1', email: `${name.split(' ')[0].toLowerCase()}@example.test`,
-    phone: '+971 50 000 0001', residential_address: 'Synthetic Street 1, Dubai' },
-  funds: { occupation: 'Engineer', income_type: 'salaried', source_of_funds: 'salary', other_source_of_income: 'None' },
+    phone: '+971 50 000 0001', address_line1: 'Synthetic Street 1', city: 'Dubai', address_country: 'AE' },
+  funds: { occupation: 'Engineer', income_type: 'salaried', annual_income_currency: 'AED', estimated_wealth: 1000000, source_of_wealth: 'Savings from salary' },
+  income_sources: [{ _id: 'inc1', income_source: 'salary', income_amount: 120000 }],
   relationship: { purpose: 'Buy a flat to live in', payment_mode: 'bank_transfer', currency: 'AED', sanctioned_region: false },
   risk_questions: { sanctioned_flows: false, adverse_news: false, cash_use: false, pep_declared: false },
-  edd: { source_of_wealth: 'Savings from salary' },
   ...over,
 });
 
@@ -94,8 +94,9 @@ test('V01 The CDD form: sector questions follow the sector, extra checks are man
   one1 = await createCase(maker, 'Anna Testperson');
   const d = (await officer.client.get(`/firm/cdd/${one1.id}`)).body;
   assert.equal(d.revision.answers.identity.national_id_number, '784198512345671', 'dashes are removed');
-  assert.equal(d.revision.answers.funds.other_source_of_income, 'None');
-  assert.equal(d.revision.answers.edd.edd_notes, undefined, 'the free-text extra-checks field no longer exists');
+  assert.equal(d.revision.answers.funds.annual_income, 120000, 'the annual income is the total of the listed sources, worked out by the server');
+  assert.equal(d.revision.answers.funds.other_source_of_income, undefined, 'the free-text other income field no longer exists');
+  assert.equal(d.revision.answers.edd, undefined, 'the extra-checks section no longer exists: its question is Source of wealth, under Occupation and source of funds');
 
   const miss = async (over: Record<string, any>) => {
     const c = await maker.client.post('/firm/cdd', { customerType: 'INDIVIDUAL' });
@@ -104,9 +105,16 @@ test('V01 The CDD form: sector questions follow the sector, extra checks are man
     const up = await maker.client.upload(`/firm/cdd/${c.body.customer.id}/documents`, { categoryId: 'identity', docType: 'passport' }, 'p.pdf', PDF);
     return maker.client.post(`/firm/cdd/${c.body.customer.id}/submit`, { expectedRowVersion: up.body.customer.rowVersion });
   };
-  const noWealth = await miss({ edd: {} });
+  const noWealth = await miss({ funds: { occupation: 'Engineer', income_type: 'salaried', annual_income_currency: 'AED', estimated_wealth: 1000000 } });
   assert.equal(noWealth.status, 422);
-  assert.match(JSON.stringify(noWealth.body), /edd\.source_of_wealth/, 'the extra checks are mandatory');
+  assert.match(JSON.stringify(noWealth.body), /funds\.source_of_wealth/, 'the source of wealth is mandatory');
+  const noNature = await miss({ funds: { occupation: 'Consultant', income_type: 'self_employed', annual_income_currency: 'AED', estimated_wealth: 1000000, source_of_wealth: 'x' } });
+  assert.equal(noNature.status, 422);
+  assert.match(JSON.stringify(noNature.body), /funds\.nature_of_business/, 'a self-employed customer must describe the business');
+  const noAddr = await miss({ identity: { full_name: 'No Address', date_of_birth: '1985-03-12', nationality: 'GB', country_of_residence: 'AE', address_line1: 'x' } });
+  assert.equal(noAddr.status, 422);
+  assert.match(JSON.stringify(noAddr.body), /identity\.city/, 'city is mandatory');
+  assert.match(JSON.stringify(noAddr.body), /identity\.address_country/, 'the address country is mandatory');
   assert.equal((await miss({ business: { business_sector: 'real_estate' } })).status, 422, 'a real-estate case must answer the real-estate questions');
   assert.equal((await miss({ business: { business_sector: 'dpms', dpms_item: 'gold', dpms_transaction: 'buy' } })).status, 200, 'a DPMS case answers the DPMS questions instead');
   assert.equal((await miss({ business: { business_sector: 'lawyer', law_service: 'conveyancing', re_transaction: 'purchase' } })).status, 200, 'questions of another sector are ignored');

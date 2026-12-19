@@ -372,6 +372,7 @@ function identityOf(db: Db, c: any): CddIdentityV1 {
   for (const s of def.sections) {
     if (s.repeatable) {
       const nameF = s.fields.find((f: any) => f.dataRole === 'PARTY_NAME');
+      if (!nameF) continue; // a repeatable section that is not a list of people (for example the sources of income) holds no related parties
       const roleF = s.fields.find((f: any) => f.id === 'party_role' || /role/.test(f.id));
       const f = (r: string) => s.fields.find((x: any) => x.riskRole === r);
       for (const item of Array.isArray(answers[s.id]) ? answers[s.id] : []) {

@@ -13,12 +13,22 @@ import type { FieldDef, TemplateDefinition } from '../src/modules/m01-cdd/templa
 const PURPOSE_HELP = 'In plain words: why they came to the firm, what they want to buy, sell or arrange, roughly how often, and how they will pay. '
   + 'For example: buying one apartment to live in, paid from savings.';
 
-const sourceOfFunds = [
+const incomeSources = [
   { value: 'salary', label: 'Salary / employment' },
   { value: 'business', label: 'Business income' },
   { value: 'investment', label: 'Investments' },
   { value: 'inheritance', label: 'Inheritance / gift' },
-  { value: 'other', label: 'Other (describe)' },
+  { value: 'family_support', label: 'Family support' },
+  { value: 'other', label: 'Other' },
+];
+
+/** Address as separate lines. Line 1 carries the "address" data role, so documents fill it and it is what other modules read. */
+const addressFields = (prefix: string, label: string): FieldDef[] => [
+  { id: `${prefix}address_line1`, label: `${label} 1`, type: 'text', required: true, maxLength: 200, dataRole: 'ADDRESS' },
+  { id: `${prefix}address_line2`, label: `${label} 2`, type: 'text', required: false, maxLength: 200 },
+  { id: `${prefix}city`, label: 'City', type: 'text', required: true, maxLength: 100 },
+  { id: `${prefix}state`, label: 'State / Province / County', type: 'text', required: false, maxLength: 100 },
+  { id: `${prefix}address_country`, label: 'Country', type: 'country', required: true },
 ];
 
 const businessSector = (): FieldDef[] => {
@@ -77,18 +87,17 @@ export const DEMO_INDIVIDUAL: TemplateDefinition = {
         { id: 'date_of_birth', label: 'Date of birth', type: 'date', required: true, noFuture: true, dataRole: 'DATE_OF_BIRTH' },
         { id: 'place_of_birth', label: 'Place of birth', type: 'text', required: false, maxLength: 120, dataRole: 'PLACE_OF_BIRTH' },
         { id: 'nationality', label: 'Nationality', type: 'country', required: true, riskRole: 'NATIONALITY' },
-        { id: 'second_nationality', label: 'Second nationality (only if the customer holds two)', type: 'country', required: false, riskRole: 'SECOND_NATIONALITY' },
+        { id: 'second_nationality', label: 'Second nationality (if dual national)', type: 'country', required: false, riskRole: 'SECOND_NATIONALITY' },
         { id: 'country_of_residence', label: 'Country of residence', type: 'country', required: true, riskRole: 'RESIDENCE_COUNTRY' },
-        { id: 'passport_number', label: 'Passport number', type: 'text', required: false, maxLength: 20, dataRole: 'PASSPORT_NUMBER', help: 'Demo: use made-up numbers only.' },
+        { id: 'passport_number', label: 'Passport number', type: 'text', required: false, maxLength: 20, dataRole: 'PASSPORT_NUMBER' },
         { id: 'passport_issue_date', label: 'Passport issue date', type: 'date', required: false, noFuture: true, dataRole: 'PASSPORT_ISSUE_DATE' },
         { id: 'passport_expiry_date', label: 'Passport expiry date', type: 'date', required: false, dataRole: 'PASSPORT_EXPIRY_DATE' },
-        { id: 'national_id_number', label: 'National ID / Emirates ID number (digits only, no dashes)', type: 'text', required: false, maxLength: 30, dataRole: 'NATIONAL_ID_NUMBER',
-          help: 'Dashes and spaces are removed automatically.' },
+        { id: 'national_id_number', label: 'National ID (no dashes)', type: 'text', required: false, maxLength: 30, dataRole: 'NATIONAL_ID_NUMBER' },
         { id: 'national_id_issue_date', label: 'National ID issue date', type: 'date', required: false, noFuture: true, dataRole: 'NATIONAL_ID_ISSUE_DATE' },
         { id: 'national_id_expiry_date', label: 'National ID expiry date', type: 'date', required: false, dataRole: 'NATIONAL_ID_EXPIRY_DATE' },
         { id: 'email', label: 'E-mail', type: 'email', required: false, dataRole: 'EMAIL' },
         { id: 'phone', label: 'Phone', type: 'text', required: false, maxLength: 30, dataRole: 'PHONE' },
-        { id: 'residential_address', label: 'Residential address', type: 'longtext', required: true, maxLength: 500, dataRole: 'ADDRESS' },
+        ...addressFields('', 'Address line'),
       ],
     },
     {
@@ -98,15 +107,24 @@ export const DEMO_INDIVIDUAL: TemplateDefinition = {
         { id: 'income_type', label: 'Is the customer salaried or self-employed?', type: 'select', required: true, riskRole: 'INCOME_TYPE', options: [
           { value: 'salaried', label: 'Salaried (employed by someone else)' }, { value: 'self_employed', label: 'Self-employed (own business or professional practice)' } ] },
         { id: 'employer', label: 'Employer / business name', type: 'text', required: false },
-        { id: 'source_of_funds', label: 'Source of funds', type: 'select', required: true, options: sourceOfFunds },
-        { id: 'source_of_funds_detail', label: 'Source of funds details', type: 'longtext', required: false },
-        { id: 'annual_income_currency', label: 'Currency of the annual income', type: 'currency', required: false },
-        { id: 'annual_income', label: 'Annual income', type: 'number', required: false, min: 0, format: 'amount', currencyFieldId: 'annual_income_currency',
-          help: 'Total income for a year, before tax, in the currency chosen beside it.' },
-        { id: 'other_source_of_income', label: 'Other source of income', type: 'longtext', required: false,
-          help: 'Any income besides the main one above, for example rent, dividends or a side business. Write "None" if there is none.' },
+        { id: 'nature_of_business', label: 'Nature of business (for self-employed)', type: 'longtext', required: true, showIf: { fieldId: 'income_type', equals: 'self_employed' },
+          help: 'What the business does, who its customers are and how long it has been running.' },
+        { id: 'annual_income_currency', label: 'Currency of income and wealth', type: 'currency', required: true },
+        { id: 'annual_income', label: 'Annual income (total of the sources listed in the next section)', type: 'number', required: false, min: 0, format: 'amount', currencyFieldId: 'annual_income_currency',
+          sumOf: { sectionId: 'income_sources', fieldId: 'income_amount' }, help: 'Calculated for you. Add each source of income in the next section.' },
+        { id: 'estimated_wealth', label: 'Estimated wealth', type: 'number', required: true, min: 0, format: 'amount', currencyFieldId: 'annual_income_currency',
+          help: 'The customer\'s total wealth: savings, property, investments and business interests, less debts. Your best estimate, in the currency chosen above.' },
+        { id: 'source_of_wealth', label: 'Source of wealth', type: 'longtext', required: true,
+          help: 'How the customer built up their overall wealth, not just the money for this deal. For example: 20 years running a family trading business, sale of a property, inheritance.' },
         { id: 'expected_annual_activity', label: 'Expected value of dealings per year (AED)', type: 'number', required: false, min: 0, format: 'amount',
           help: 'Your best estimate of the total amount the customer will transact through the firm in a year.' },
+      ],
+    },
+    {
+      id: 'income_sources', title: 'Annual income: sources', repeatable: true, minItems: 1, maxItems: 12,
+      fields: [
+        { id: 'income_source', label: 'Source of income', type: 'select', required: true, options: incomeSources },
+        { id: 'income_amount', label: 'Annual amount', type: 'number', required: true, min: 0, format: 'amount', currencyFrom: { sectionId: 'funds', fieldId: 'annual_income_currency' } },
       ],
     },
     {
@@ -117,13 +135,6 @@ export const DEMO_INDIVIDUAL: TemplateDefinition = {
       ],
     },
     { id: 'risk_questions', title: 'Risk questions (answer for the risk assessment)', repeatable: false, fields: riskQuestions('Customer declares being a politically exposed person') },
-    {
-      id: 'edd', title: 'Extra checks for higher-risk customers', repeatable: false,
-      fields: [
-        { id: 'source_of_wealth', label: 'How did the customer build up their overall wealth?', type: 'longtext', required: true,
-          help: 'Their wealth as a whole, not just the money for this deal. For example: 20 years running a family trading business, sale of a property, inheritance.' },
-      ],
-    },
   ],
   documentCategories: docCategories(false),
 };
@@ -139,8 +150,9 @@ export const DEMO_COMPANY: TemplateDefinition = {
         { id: 'country_of_incorporation', label: 'Country of incorporation', type: 'country', required: true, riskRole: 'NATIONALITY' },
         { id: 'country_of_operation', label: 'Country the company mainly operates from', type: 'country', required: true, riskRole: 'RESIDENCE_COUNTRY' },
         { id: 'incorporation_date', label: 'Date of incorporation', type: 'date', required: false, noFuture: true, dataRole: 'INCORPORATION_DATE' },
-        { id: 'registered_address', label: 'Registered address', type: 'longtext', required: true, maxLength: 500, dataRole: 'ADDRESS' },
+        ...addressFields('registered_', 'Registered address line'),
         { id: 'business_activity', label: 'Nature of business', type: 'longtext', required: true, dataRole: 'BUSINESS_ACTIVITY' },
+        { id: 'ubo_experience', label: 'Experience of the UBOs', type: 'longtext', required: false, help: 'The relevant business and professional experience of the ultimate beneficial owners, in plain words.' },
         { id: 'contact_email', label: 'Contact e-mail', type: 'email', required: false, dataRole: 'EMAIL' },
         { id: 'contact_phone', label: 'Contact phone', type: 'text', required: false, maxLength: 30, dataRole: 'PHONE' },
       ],
@@ -156,14 +168,13 @@ export const DEMO_COMPANY: TemplateDefinition = {
         { id: 'nationality', label: 'Nationality', type: 'country', required: true, riskRole: 'PARTY_NATIONALITY' },
         { id: 'country_of_residence', label: 'Country of residence', type: 'country', required: true, riskRole: 'PARTY_RESIDENCE' },
         { id: 'date_of_birth', label: 'Date of birth', type: 'date', required: false, noFuture: true },
-        { id: 'id_number', label: 'Passport or national ID number (digits only, no dashes)', type: 'text', required: false, maxLength: 50 },
+        { id: 'id_number', label: 'Passport or National ID (no dashes)', type: 'text', required: false, maxLength: 50 },
       ],
     },
     {
       id: 'relationship', title: 'Why the customer is dealing with us', repeatable: false,
       fields: [
         { id: 'purpose', label: 'What does the customer want from us, and what do they plan to do?', type: 'longtext', required: true, help: PURPOSE_HELP },
-        { id: 'source_of_funds', label: 'Source of funds', type: 'select', required: true, options: sourceOfFunds },
         { id: 'expected_annual_activity', label: 'Expected value of dealings per year (AED)', type: 'number', required: false, min: 0, format: 'amount',
           help: 'Your best estimate of the total amount the customer will transact through the firm in a year.' },
         ...dealing(),

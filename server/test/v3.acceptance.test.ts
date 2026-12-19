@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { all } from '../src/platform/db.ts';
 import { setAiClientForTests } from '../src/platform/ai.ts';
 import { isoFromSerperDate, setNewsSearchForTests } from '../src/platform/search.ts';
-import { buildStructure } from '../src/modules/m16-docreader/structure.ts';
+import { buildStructure, layoutTree } from '../src/modules/m16-docreader/structure.ts';
 import { validateExtraction, mergeDocuments } from '../src/modules/m16-docreader/extract.ts';
 import type { AiRequest } from '../src/platform/ai.ts';
 import { DEMO_INDIVIDUAL } from '../scripts/demo-templates.ts';
@@ -39,11 +39,11 @@ async function setupOrg(name: string) {
 }
 const answersFor = (name: string, over: Record<string, any> = {}) => ({
   business: { business_sector: 'real_estate', re_transaction: 'purchase', re_property_type: 'residential' },
-  identity: { full_name: name, date_of_birth: '1985-03-12', nationality: 'GB', country_of_residence: 'AE', residential_address: 'Synthetic Street 1', ...(over.identity ?? {}) },
-  funds: { occupation: 'Engineer', income_type: 'salaried', source_of_funds: 'salary', other_source_of_income: 'None', ...(over.funds ?? {}) },
+  identity: { full_name: name, date_of_birth: '1985-03-12', nationality: 'GB', country_of_residence: 'AE', address_line1: 'Synthetic Street 1', city: 'Dubai', address_country: 'AE', ...(over.identity ?? {}) },
+  funds: { occupation: 'Engineer', income_type: 'salaried', annual_income_currency: 'AED', estimated_wealth: 1000000, source_of_wealth: 'Savings', ...(over.funds ?? {}) },
+  income_sources: over.income_sources ?? [{ _id: 'inc1', income_source: 'salary', income_amount: 120000 }],
   relationship: { purpose: 'Buy a flat', payment_mode: 'bank_transfer', currency: 'AED', sanctioned_region: false },
   risk_questions: { sanctioned_flows: false, adverse_news: false, cash_use: false, pep_declared: false },
-  edd: { source_of_wealth: 'Savings' },
 });
 async function draftCase(m: User, name: string, over: Record<string, any> = {}) {
   const created = await m.client.post('/firm/cdd', { customerType: 'INDIVIDUAL' });
@@ -97,15 +97,20 @@ test('W02 The phone field of a CDD case is stored in the international format an
   assert.equal(bad.status, 422, 'a number that cannot be put in the format is refused');
 });
 
-test('W03 Annual income sits beside its currency drop-down in the form', async () => {
+test('W03 Annual income is calculated from the listed sources, beside its currency drop-down', async () => {
   const fields = DEMO_INDIVIDUAL.sections.flatMap((s) => s.fields);
   const income = fields.find((f) => f.id === 'annual_income')!;
   assert.equal(income.currencyFieldId, 'annual_income_currency');
-  const c = await draftCase(maker, 'Income Ivo', { funds: { annual_income: 10_000_000, annual_income_currency: 'AED' } });
+  assert.deepEqual(income.sumOf, { sectionId: 'income_sources', fieldId: 'income_amount' });
+  const c = await draftCase(maker, 'Income Ivo', {
+    funds: { annual_income_currency: 'AED', annual_income: 1, estimated_wealth: 5_000_000, source_of_wealth: 'Savings' },
+    income_sources: [{ _id: 'a1', income_source: 'salary', income_amount: 6_000_000.5 }, { _id: 'a2', income_source: 'investment', income_amount: 4_000_000 }, { _id: 'a3', income_source: 'family_support', income_amount: 0.1 }],
+  });
   assert.equal(c.status, 200, JSON.stringify(c.body));
   const a = (await maker.client.get(`/firm/cdd/${c.id}`)).body.revision.answers.funds;
-  assert.equal(a.annual_income, 10_000_000);
+  assert.equal(a.annual_income, 10_000_000.6, 'the total is worked out by the server from the sources; the typed 1 is ignored');
   assert.equal(a.annual_income_currency, 'AED');
+  assert.equal(a.estimated_wealth, 5_000_000);
 });
 
 test('W04 Internal watchlist: name, restriction and reason are mandatory; roles; tenant isolation', async () => {
@@ -242,23 +247,36 @@ test('W13 Company structure: full chart with marked empty boxes for missing info
   const full = buildStructure({ companyName: 'Synthetic Trading LLC', jurisdiction: 'United Arab Emirates',
     owners: [{ name: 'Olga Owner', percent: 60, kind: 'person', nationality: 'Russia' }, { name: 'Holdco Limited', percent: 40, kind: 'company' }],
     officers: [{ name: 'Dan Director', role: 'Director' }], links: [{ owner: 'Pavel Partner', owned: 'Holdco Limited', percent: 100 }] });
-  assert.ok(full.nodes.find((n) => n.subject)!.label === 'Synthetic Trading LLC');
+  const root = full.nodes.find((n) => n.parentId === null)!;
+  assert.equal(root.name, 'Synthetic Trading LLC', 'the company is the single box at the top');
+  assert.equal(full.nodes.filter((n) => n.parentId === null).length, 1);
   assert.equal(full.nodes.filter((n) => n.kind === 'placeholder').length, 0, 'nothing is missing, so no empty boxes');
-  const pavel = full.nodes.find((n) => n.label === 'Pavel Partner')!;
-  assert.ok(pavel.lines.some((l) => /Effective 40%/.test(l)), 'effective ownership is multiplied along the chain');
-  assert.ok(pavel.lines.some((l) => /UBO/.test(l)), 'a person with 25% or more is marked UBO');
-  assert.ok(full.nodes.find((n) => n.label === 'Olga Owner')!.y < full.nodes.find((n) => n.subject)!.y, 'owners are above the company');
+  const pavel = full.nodes.find((n) => n.name === 'Pavel Partner')!;
+  const holdco = full.nodes.find((n) => n.name === 'Holdco Limited')!;
+  assert.equal(pavel.parentId, holdco.id, "a shareholder's owner hangs below that shareholder");
+  assert.equal(holdco.parentId, root.id);
+  assert.equal(holdco.percent, '40', 'every ownership box carries its percentage');
+  assert.equal(full.nodes.find((n) => n.name === 'Olga Owner')!.percent, '60');
+  assert.match(pavel.detail, /Effective 40%/, 'effective ownership is multiplied along the chain');
+  assert.match(pavel.role, /UBO/, 'a person with 25% or more is marked UBO');
+  assert.equal(full.nodes.find((n) => n.name === 'Dan Director')!.edge, 'management');
+  const lay = layoutTree(full.nodes);
+  const y = (name: string) => lay.placed.find((n) => n.name === name)!.y;
+  assert.ok(y('Synthetic Trading LLC') < y('Olga Owner') && y('Olga Owner') < y('Pavel Partner'), 'the company is at the top, its owners below it, their owners below those');
+  const xs = lay.placed.map((n) => n.x);
+  assert.ok(Math.min(...xs) >= 0 && Math.max(...xs) + 190 <= lay.width, 'every box sits inside the drawing');
 
   const empty = buildStructure({ companyName: '', owners: [], officers: [], links: [] });
   const ph = empty.nodes.filter((n) => n.kind === 'placeholder');
   assert.equal(ph.length, 2, 'unknown owners and unknown directors both get an empty box');
-  assert.ok(ph.every((n) => /Upload/.test(n.lines.join(' '))), 'each empty box says to upload documents');
-  assert.ok(empty.missing.length >= 3 && empty.nodes.some((n) => n.subject && /not available/i.test(n.label)));
+  assert.ok(ph.every((n) => /Upload/.test(n.detail)), 'each empty box says to upload documents');
+  assert.ok(empty.missing.length >= 3 && /not available/i.test(empty.nodes[0].name));
 
   const partial = buildStructure({ companyName: 'Part Co', owners: [{ name: 'Sam Seventy', percent: 70, kind: 'person' }], officers: [{ name: 'Dee Director', role: 'Director' }], links: [] });
-  assert.ok(partial.nodes.some((n) => n.kind === 'placeholder' && /30%/.test(n.label)), 'the 30% not accounted for gets an empty box');
+  assert.ok(partial.nodes.some((n) => n.kind === 'placeholder' && /30%/.test(n.name)), 'the 30% not accounted for gets an empty box');
   const corp = buildStructure({ companyName: 'Sub Co', owners: [{ name: 'Parent Holdings Ltd', percent: 100, kind: 'company' }], officers: [{ name: 'X', role: 'Director' }], links: [] });
-  assert.ok(corp.nodes.some((n) => n.kind === 'placeholder' && /Owners of Parent Holdings Ltd/.test(n.label)), 'a holding company with no known owners gets an empty box above it');
+  const parent = corp.nodes.find((n) => n.name === 'Parent Holdings Ltd')!;
+  assert.ok(corp.nodes.some((n) => n.kind === 'placeholder' && /Owners of Parent Holdings Ltd/.test(n.name) && n.parentId === parent.id), 'a holding company with no known owners gets an empty box below it');
 
   const doc = validateExtraction('cert.pdf', { documentType: 'register_of_members', totalShares: 1000, owners: [{ name: 'Sam', kind: 'person', shares: 250 }, { name: 'Band Co', kind: 'company', percentText: '75% or more' }], officers: [{ name: 'Dee', kind: 'person', role: 'director' }] });
   assert.equal(doc.owners[0].percent, 25, 'percent is calculated from the share counts by code');
@@ -288,8 +306,8 @@ test('W14 Document Reader: an individual gets no owners; a company does, with of
     assert.equal(co.body.hasCorporateDocs, true);
     const st = await maker.client.post('/firm/doc-reader/structure', { companyName: 'Synthetic Trading LLC', owners: co.body.owners, officers: co.body.officers, links: co.body.links });
     assert.equal(st.status, 200, JSON.stringify(st.body));
-    assert.ok(st.body.nodes.some((n: any) => n.kind === 'placeholder' && /40%/.test(n.label)), 'the remaining 40% is shown as an empty box');
-    const pdf = await maker.client.post('/firm/doc-reader/pdf', { fields: [], owners: co.body.owners, links: co.body.links, sources: ['inc.pdf'], structure: true, companyName: 'Synthetic Trading LLC', officers: co.body.officers });
+    assert.ok(st.body.nodes.some((n: any) => n.kind === 'placeholder' && /40%/.test(n.name)), 'the remaining 40% is shown as an empty box');
+    const pdf = await maker.client.post('/firm/doc-reader/pdf', { fields: [], owners: co.body.owners, links: co.body.links, sources: ['inc.pdf'], structureNodes: st.body.nodes, structureMissing: st.body.missing, companyName: 'Synthetic Trading LLC', officers: co.body.officers });
     assert.equal(pdf.status, 200);
     assert.equal(pdf.body.subarray(0, 5).toString(), '%PDF-');
   } finally { setAiClientForTests(null); delete process.env.ANTHROPIC_API_KEY; }

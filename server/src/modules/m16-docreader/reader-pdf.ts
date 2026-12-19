@@ -1,7 +1,7 @@
 import { Pdf, NAVY } from '../../platform/pdf-kit.ts';
 import { NODE_H, NODE_W, layoutOrganogram } from './organogram.ts';
 import type { Link } from './organogram.ts';
-import { BOX_H, BOX_W } from './structure.ts';
+import { BOX_H, BOX_W, layoutTree } from './structure.ts';
 import type { Structure, StructureOfficer } from './structure.ts';
 
 export interface ReaderPdfInput {
@@ -67,36 +67,43 @@ export function buildReaderPdf(input: ReaderPdfInput): Promise<Buffer> {
   return pdf.finish();
 }
 
-/** The company structure chart: ownership above the company, officers below; dashed amber boxes mark what is not available. */
+/** The company structure chart: the company at the top, shareholders and officers below it; dashed amber boxes mark what is not available. */
 function drawStructure(pdf: Pdf, st: Structure) {
   pdf.heading('Company structure');
   const d = pdf.doc;
-  const scale = Math.min(1, pdf.width / Math.max(st.width, 1));
+  const { placed, width, height } = layoutTree(st.nodes);
+  const scale = Math.min(1, pdf.width / Math.max(width, 1));
   const w = BOX_W * scale; const h = BOX_H * scale;
-  const total = st.height * scale + 10;
+  const total = height * scale + 10;
   if (d.y + total > d.page.height - 70) d.addPage();
-  const ox = 50 + (pdf.width - st.width * scale) / 2;
+  const ox = 50 + (pdf.width - width * scale) / 2;
   const oy = d.y + 4;
-  const by = new Map(st.nodes.map((n) => [n.id, n]));
-  for (const e of st.edges) {
-    const a = by.get(e.from); const b = by.get(e.to);
-    if (!a || !b) continue;
+  const by = new Map(placed.map((n) => [n.id, n]));
+  for (const n of placed) {
+    const a = n.parentId ? by.get(n.parentId) : null;
+    if (!a) continue;
     const x1 = ox + (a.x + BOX_W / 2) * scale; const y1 = oy + a.y * scale + h;
-    const x2 = ox + (b.x + BOX_W / 2) * scale; const y2 = oy + b.y * scale;
-    d.lineWidth(0.9).strokeColor(e.style === 'missing' ? '#b45309' : '#7c8aa5');
-    if (e.style !== 'ownership') d.dash(3, { space: 2 });
+    const x2 = ox + (n.x + BOX_W / 2) * scale; const y2 = oy + n.y * scale;
+    d.lineWidth(0.9).strokeColor(n.edge === 'missing' ? '#b45309' : '#7c8aa5');
+    if (n.edge !== 'ownership') d.dash(3, { space: 2 });
     d.moveTo(x1, y1).lineTo(x1, (y1 + y2) / 2).lineTo(x2, (y1 + y2) / 2).lineTo(x2, y2).stroke();
     d.undash();
-    if (e.label) d.font('Helvetica').fontSize(7).fillColor('#334').text(pdf.t(e.label), x2 + 3, (y1 + y2) / 2 - 8, { lineBreak: false });
   }
-  for (const n of st.nodes) {
+  for (const n of placed) {
     const x = ox + n.x * scale; const y = oy + n.y * scale;
+    const root = n.parentId === null;
     if (n.kind === 'placeholder') d.dash(3, { space: 2 }).roundedRect(x, y, w, h, 4).fillAndStroke('#fffbeb', '#b45309').undash();
-    else d.roundedRect(x, y, w, h, 4).fillAndStroke(n.subject ? NAVY : n.kind === 'person' ? '#ffffff' : '#eef2f8', NAVY);
-    const fg = n.subject ? '#ffffff' : n.kind === 'placeholder' ? '#92400e' : NAVY;
-    d.fillColor(fg).font('Helvetica-Bold').fontSize(7.5).text(pdf.t(n.label), x + 4, y + 4, { width: w - 8, height: h * 0.4, align: 'center', ellipsis: true });
-    d.font('Helvetica').fontSize(6.5).fillColor(n.subject ? '#dbe6f7' : n.kind === 'placeholder' ? '#92400e' : '#334')
-      .text(pdf.t(n.lines.join('\n')), x + 4, y + h * 0.45, { width: w - 8, height: h * 0.52, align: 'center', ellipsis: true });
+    else d.roundedRect(x, y, w, h, 4).fillAndStroke(root ? NAVY : n.kind === 'company' ? '#eef2f8' : '#ffffff', NAVY);
+    const fg = root ? '#ffffff' : n.kind === 'placeholder' ? '#92400e' : NAVY;
+    let ty = y + 4;
+    if (n.percent && n.kind !== 'placeholder') {
+      d.fillColor(root ? '#ffffff' : '#0b6b3a').font('Helvetica-Bold').fontSize(11 * Math.max(scale, 0.7)).text(pdf.t(`${n.percent}%`), x + 4, ty, { width: w - 8, align: 'center', lineBreak: false });
+      ty += 13 * Math.max(scale, 0.7);
+    }
+    d.fillColor(fg).font('Helvetica-Bold').fontSize(7.5).text(pdf.t(n.name), x + 4, ty, { width: w - 8, height: h * 0.34, align: 'center', ellipsis: true });
+    const rest = [n.role, n.nationality, n.detail].filter(Boolean).join('\n');
+    d.font('Helvetica').fontSize(6.5).fillColor(root ? '#dbe6f7' : n.kind === 'placeholder' ? '#92400e' : '#334')
+      .text(pdf.t(rest), x + 4, ty + h * 0.36, { width: w - 8, height: h - (ty - y) - h * 0.4, align: 'center', ellipsis: true });
   }
   d.fillColor('#000').strokeColor('#000');
   d.y = oy + total;

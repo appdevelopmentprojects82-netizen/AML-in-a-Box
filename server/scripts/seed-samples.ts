@@ -103,16 +103,17 @@ try {
 
     // ---------------------------------------------------------------- training records
     const TRAININGS = ['AML/CFT Awareness', 'Sanctions Screening Essentials', 'Suspicious Transaction Reporting', 'KYC and Customer Due Diligence'];
-    const STAFF: [string, string, string][] = [
-      ['S1001', 'Aisha Khan', 'Omar Siddiqui'], ['S1002', 'Malik Rahman', 'Omar Siddiqui'], ['S1003', 'Chandra Nair', 'Bilal Hashmi'], ['S1004', 'Fatima Al Mansoori', 'Bilal Hashmi'],
-      ['S1005', 'Daniel Fernandes', 'Omar Siddiqui'], ['S1006', 'Priya Menon', 'Bilal Hashmi'],
+    const STAFF: [string, string][] = [
+      ['S1001', 'Aisha Khan'], ['S1002', 'Malik Rahman'], ['S1003', 'Chandra Nair'], ['S1004', 'Fatima Al Mansoori'], ['S1005', 'Daniel Fernandes'], ['S1006', 'Priya Menon'],
     ];
-    const DATES = ['14-Jan-2026', '11-Mar-2026', '20-May-2026', '09-Sep-2026', '25-Nov-2026'];
+    // [completed, due]: some of 2025 so the register shows more than one year; one is completed after its due date.
+    const DATES: [string, string][] = [['14-Jan-2026', '31-Jan-2026'], ['11-Mar-2026', '31-Mar-2026'], ['20-May-2026', '15-May-2026'], ['09-Sep-2026', '30-Sep-2026'], ['25-Nov-2026', '30-Nov-2026'], ['18-Oct-2025', '31-Oct-2025'], ['02-Jun-2025', '30-Jun-2025']];
     let added = 0;
-    for (const [i, [staffNo, staffName, lineManager]] of STAFF.entries()) {
+    for (const [i, [staffNo, staffName]] of STAFF.entries()) {
       for (const [j, trainingName] of TRAININGS.entries()) {
         if ((i + j) % 3 === 2) continue; // not everyone has every course, like a real register
-        const r = await officer.req('POST', '/firm/training', { staffNo, staffName, lineManager, trainingName, trainingDate: DATES[(i + j) % DATES.length] });
+        const [completedDate, dueDate] = DATES[(i + j) % DATES.length];
+        const r = await officer.req('POST', '/firm/training', { staffNo, staffName, trainingName, deliveryChannel: (i + j) % 2 ? 'ONLINE' : 'FACE_TO_FACE', dueDate, completedDate });
         if (r.status === 201) added++;
       }
     }
@@ -133,19 +134,19 @@ try {
           full_name: NAME, date_of_birth: '1988-04-12', place_of_birth: 'Lahore, Pakistan', nationality: 'PK', country_of_residence: 'AE',
           passport_number: 'AB1234567', passport_issue_date: '2022-03-15', passport_expiry_date: '2032-03-14',
           national_id_number: '3520112345671', national_id_issue_date: '2021-06-01', national_id_expiry_date: '2031-05-31',
-          email: 'zain.qureshi@example.com', phone: '+971501234567', residential_address: 'Apartment 1204, Marina Heights Tower, Dubai Marina, Dubai, United Arab Emirates (sample address)',
+          email: 'zain.qureshi@example.com', phone: '+971501234567', address_line1: 'Apartment 1204, Marina Heights Tower', address_line2: 'Dubai Marina', city: 'Dubai', state: 'Dubai', address_country: 'AE',
         },
         funds: {
-          occupation: 'Sales Manager', income_type: 'salaried', employer: 'Gulf Trading Co LLC (sample employer)', source_of_funds: 'salary',
-          source_of_funds_detail: 'Monthly salary and an annual bonus, paid into a UAE bank account.', annual_income_currency: 'AED', annual_income: 420000,
-          other_source_of_income: 'None', expected_annual_activity: 1900000,
+          occupation: 'Sales Manager', income_type: 'salaried', employer: 'Gulf Trading Co LLC (sample employer)',
+          annual_income_currency: 'AED', annual_income: 420000, estimated_wealth: 1500000,
+          source_of_wealth: 'Savings built up from twelve years of salary in the UAE, plus the sale of a family plot of land in Lahore in 2021 (sample story).', expected_annual_activity: 1900000,
         },
+        income_sources: [{ _id: 'inc-salary', income_source: 'salary', income_amount: 384000 }, { _id: 'inc-bonus', income_source: 'family_support', income_amount: 36000 }],
         relationship: {
           purpose: 'Buying a one-bedroom apartment in Dubai Marina to live in, paid by bank transfer from savings.', payment_mode: 'bank_transfer', currency: 'AED',
           deal_value: 1850000, origin_bank: 'Emirates NBD', origin_country: 'AE', sanctioned_region: false,
         },
         risk_questions: { sanctioned_flows: false, adverse_news: false, cash_use: false, pep_declared: false },
-        edd: { source_of_wealth: 'Savings built up from twelve years of salary in the UAE, plus the sale of a family plot of land in Lahore in 2021 (sample story).' },
       };
       const saved = await maker.req('PATCH', `/firm/cdd/${id}/draft`, { answers, expectedRowVersion: created.body.customer.rowVersion });
       if (saved.status !== 200) throw new Error(`draft failed: ${JSON.stringify(saved.body)}`);

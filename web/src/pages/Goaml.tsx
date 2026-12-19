@@ -6,7 +6,7 @@ import { DateInput } from '../components/FormRenderer';
 
 interface FieldDef { key: string; label: string; type: 'text' | 'textarea' | 'date' | 'datetime' | 'decimal' }
 interface SectionDef { title: string; repeat: string; fields: FieldDef[] }
-interface FormDef { name: string; sections: SectionDef[] }
+interface FormDef { name: string; description?: string; sections: SectionDef[] }
 
 const STATUS_TEXT: Record<string, string> = { DRAFT: 'Draft', PENDING_APPROVAL: 'Waiting for the checker', RETURNED: 'Returned to the maker', APPROVED: 'Approved' };
 const codeBadge = (code: string) => <span className="kind k-GOAML">{code}</span>;
@@ -42,6 +42,12 @@ export function GoamlPage() {
 
   const head = <div className="head"><div><h1>goAML Reporting</h1><div className="muted">Prepare SAR, STR, CNMR, PNMR, DPMSR and REAR reports. A maker prepares each one and a checker approves it. Approved reports are downloaded as Word or PDF and keyed into goAML. Nothing here is filed for you.</div></div></div>;
   if (!enabled) return <>{head}<div className="notice info">This module is not enabled for your firm.</div></>;
+  const reload = () => api('GET', `/firm/goaml?status=${status}&code=${code}&q=${encodeURIComponent(q)}`).then((r) => setD(r.items)).catch(setError);
+  const deleteDraft = async (r: any) => {
+    if (!window.confirm(`Delete draft ${r.reference} permanently? It was never submitted, so nothing else depends on it. This cannot be undone.`)) return;
+    setError(null);
+    try { await api('DELETE', `/firm/goaml/${r.id}`); await reload(); } catch (e) { setError(e); }
+  };
   const create = async () => {
     setError(null);
     try { const r = await api('POST', '/firm/goaml', { code: newCode, customerId: customer?.customerId ?? '' }); nav(`/goaml/${r.id}`); } catch (e) { setError(e); }
@@ -53,15 +59,18 @@ export function GoamlPage() {
       {isMaker && (
         <div className="card">
           <h2>New report</h2>
-          <div className="grid3">
+          <div className="grid2" style={{ alignItems: 'start' }}>
             <label className="f">Report type
               <select value={newCode} onChange={(e) => setNewCode(e.target.value)}>
                 {Object.entries(forms).map(([k, f]) => <option key={k} value={k}>{k} · {f.name}</option>)}
-              </select></label>
-            <label className="f" style={{ gridColumn: 'span 2' }}>Customer <span className="help">Optional. Search by customer number (for example 2610001), name, passport number, phone or e-mail. The reporting entity and the customer's details are filled in for you, and the customer's documents are listed in the report so you can choose which to include.</span>
+              </select>
+              {forms[newCode]?.description && <span className="help" style={{ marginTop: 6 }}>{forms[newCode].description}</span>}
+            </label>
+            <label className="f">Customer (optional)
               {customer
-                ? <div className="row" style={{ marginTop: 6 }}><b>{customer.name}</b><span className="muted">{customer.customerNumber} · {customer.customerType === 'COMPANY' ? 'Company' : 'Individual'}{customer.nationalId ? ` · ID ${customer.nationalId}` : ''}{customer.passportNumber ? ` · Passport ${customer.passportNumber}` : ''}</span><button className="sm" onClick={() => { setCustomer(null); setCq(''); }}>Change</button></div>
+                ? <div className="row" style={{ marginTop: 6, minHeight: 38 }}><b>{customer.name}</b><span className="muted">{customer.customerNumber} · {customer.customerType === 'COMPANY' ? 'Company' : 'Individual'}{customer.nationalId ? ` · ID ${customer.nationalId}` : ''}{customer.passportNumber ? ` · Passport ${customer.passportNumber}` : ''}</span><button className="sm" onClick={() => { setCustomer(null); setCq(''); }}>Change</button></div>
                 : <input type="search" value={cq} onChange={(e) => setCq(e.target.value)} placeholder="Customer number, name, passport, phone or e-mail" />}
+              <span className="help" style={{ marginTop: 6 }}>Search by customer number (for example 2610001), name, passport, phone or e-mail. The customer's details are filled in for you and their documents are listed so you can choose which to include.</span>
             </label>
           </div>
           {found.length > 0 && !customer && (
@@ -82,7 +91,7 @@ export function GoamlPage() {
           <span className="muted small">{d?.length ?? 0} report(s)</span>
         </div>
         <table>
-          <thead><tr><th>Reference</th><th>Type</th><th>Customer</th><th>Status</th><th>Prepared by</th><th>Updated</th></tr></thead>
+          <thead><tr><th>Reference</th><th>Type</th><th>Customer</th><th>Status</th><th>Prepared by</th><th>Updated</th><th /></tr></thead>
           <tbody>
             {d?.map((r) => (
               <tr key={r.id} className="click" onClick={() => nav(`/goaml/${r.id}`)}>
@@ -90,9 +99,10 @@ export function GoamlPage() {
                 <td className="small">{r.customerNumber ?? <span className="muted">None</span>}</td>
                 <td><span className={`badge ${r.status}`}>{STATUS_TEXT[r.status] ?? r.status}</span></td>
                 <td className="small">{r.author}</td><td className="nowrap small">{fmt(r.updatedAt)}</td>
+                <td className="nowrap" onClick={(e) => e.stopPropagation()}>{isMaker && r.authorId === me.id && r.status === 'DRAFT' && !r.submittedAt && <button className="sm danger" onClick={() => deleteDraft(r)}>Delete draft</button>}</td>
               </tr>
             ))}
-            {d && d.length === 0 && <tr><td colSpan={6} className="muted">No reports yet.</td></tr>}
+            {d && d.length === 0 && <tr><td colSpan={7} className="muted">No reports yet.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -305,6 +315,7 @@ export function GoamlEditor() {
         )}
         {dirty && <span className="muted small">Unsaved changes</span>}
         <span style={{ flex: 1 }} />
+        {p.canDelete && <button className="danger" onClick={async () => { if (!window.confirm(`Delete draft ${r.reference} permanently? It was never submitted. This cannot be undone.`)) return; try { await api('DELETE', base); nav('/goaml'); } catch (e) { setError(e); } }}>Delete draft</button>}
         <button onClick={() => nav('/goaml')}>Close</button>
       </div>
     </div>

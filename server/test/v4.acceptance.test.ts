@@ -46,11 +46,11 @@ after(async () => { await app.stop(); });
 
 const answersFor = (name: string) => ({
   business: { business_sector: 'real_estate', re_transaction: 'purchase', re_property_type: 'residential' },
-  identity: { full_name: name, date_of_birth: '1985-03-12', nationality: 'GB', country_of_residence: 'AE', residential_address: 'Synthetic Street 1' },
-  funds: { occupation: 'Engineer', income_type: 'salaried', source_of_funds: 'salary', other_source_of_income: 'None' },
+  identity: { full_name: name, date_of_birth: '1985-03-12', nationality: 'GB', country_of_residence: 'AE', address_line1: 'Synthetic Street 1', city: 'Dubai', address_country: 'AE' },
+  funds: { occupation: 'Engineer', income_type: 'salaried', annual_income_currency: 'AED', estimated_wealth: 1000000, source_of_wealth: 'Savings from salary' },
+  income_sources: [{ _id: 'inc1', income_source: 'salary', income_amount: 120000 }],
   relationship: { purpose: 'Buy a flat', payment_mode: 'bank_transfer', currency: 'AED', sanctioned_region: false },
   risk_questions: { sanctioned_flows: false, adverse_news: false, cash_use: false, pep_declared: false },
-  edd: { source_of_wealth: 'Savings' },
 });
 async function draft(m: User, name: string) {
   const created = await m.client.post('/firm/cdd', { customerType: 'INDIVIDUAL' });
@@ -363,14 +363,15 @@ test('X09 Training records: template, upload, validation, search, no editing or 
   const tpl = await officer.client.get('/firm/training/template.xlsx');
   assert.equal(tpl.status, 200);
   const wb0 = new ExcelJS.Workbook(); await wb0.xlsx.load(tpl.body);
-  assert.deepEqual((wb0.worksheets[0].getRow(1).values as any[]).slice(1), ['Staff Number', 'Staff Name', 'Line Manager', 'Training Name', 'Training Date (dd-mmm-yyyy)']);
+  assert.deepEqual((wb0.worksheets[0].getRow(1).values as any[]).slice(1), ['Staff Number', 'Staff Name', 'Training Name', 'Delivery Channel (Face to face / Online)', 'Due Date (dd-mmm-yyyy)', 'Date Completed (dd-mmm-yyyy)']);
 
   const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('Training records');
-  ws.addRow(['Staff Number', 'Staff Name', 'Line Manager', 'Training Name', 'Training Date (dd-mmm-yyyy)']);
-  ws.addRow(['S001', 'Amira Test', 'Karim Boss', 'AML basics', new Date(Date.UTC(2026, 10, 3))]);
-  ws.addRow(['S002', 'Omar Test', 'Karim Boss', 'Sanctions awareness', '05-Dec-2026']);
-  ws.addRow(['S003', 'Layla Test', 'Karim Boss', 'AML basics', 'not a date']);
-  ws.addRow(['', 'No Number', 'Karim Boss', 'AML basics', '01-Dec-2026']);
+  ws.addRow(['Staff Number', 'Staff Name', 'Training Name', 'Delivery Channel (Face to face / Online)', 'Due Date (dd-mmm-yyyy)', 'Date Completed (dd-mmm-yyyy)']);
+  ws.addRow(['S001', 'Amira Test', 'AML basics', 'Face to face', new Date(Date.UTC(2026, 10, 1)), new Date(Date.UTC(2026, 10, 3))]);
+  ws.addRow(['S002', 'Omar Test', 'Sanctions awareness', 'online', '', '05-Dec-2026']);
+  ws.addRow(['S003', 'Layla Test', 'AML basics', 'Online', '', 'not a date']);
+  ws.addRow(['', 'No Number', 'AML basics', 'Online', '', '01-Dec-2026']);
+  ws.addRow(['S004', 'Bad Channel', 'AML basics', 'by post', '', '01-Dec-2026']);
   ws.addRow([]);
   const file = Buffer.from(await wb.xlsx.writeBuffer());
   assert.equal((await maker.client.upload('/firm/training/upload', {}, 'training.xlsx', file)).status, 403, 'a maker only reads');
@@ -378,18 +379,24 @@ test('X09 Training records: template, upload, validation, search, no editing or 
   const up = await officer.client.upload('/firm/training/upload', {}, 'training.xlsx', file);
   assert.equal(up.status, 200, JSON.stringify(up.body));
   assert.equal(up.body.imported, 2);
-  assert.equal(up.body.errors.length, 2);
-  assert.deepEqual(up.body.errors.map((e: any) => e.row), [4, 5]);
+  assert.equal(up.body.errors.length, 3);
+  assert.deepEqual(up.body.errors.map((e: any) => e.row), [4, 5, 6]);
   const again = await officer.client.upload('/firm/training/upload', {}, 'training.xlsx', file);
   assert.equal(again.body.imported, 0);
   assert.equal(again.body.duplicates, 2, 'records already held are skipped');
   const list = (await auditor.client.get('/firm/training')).body;
   assert.equal(list.total, 2);
-  assert.equal(list.items[0].trainingDate, '2026-12-05', 'newest first');
+  assert.equal(list.items[0].completedDate, '2026-12-05', 'newest first');
+  assert.equal(list.items[1].dueDate, '2026-11-01');
+  assert.equal(list.items[1].deliveryChannel, 'FACE_TO_FACE');
+  assert.equal(list.items[0].deliveryChannel, 'ONLINE');
+  assert.equal('lineManager' in list.items[0], false, 'the line manager is no longer kept or shown');
+  assert.equal('source' in list.items[0], false);
   assert.equal((await auditor.client.get('/firm/training?q=amira')).body.total, 1);
-  assert.equal((await admin.client.post('/firm/training', { staffNo: 'S009', staffName: 'Manual Person', lineManager: 'Karim Boss', trainingName: 'PEP awareness', trainingDate: '18-Dec-2026' })).status, 201);
-  assert.equal((await admin.client.post('/firm/training', { staffNo: 'S009', staffName: 'Manual Person', lineManager: 'Karim Boss', trainingName: 'PEP awareness', trainingDate: '18-Dec-2026' })).status, 409);
-  assert.equal((await admin.client.post('/firm/training', { staffNo: 'S010', staffName: 'X', lineManager: 'Y', trainingName: 'Z', trainingDate: '2026-02-31' })).status, 400);
+  assert.equal((await admin.client.post('/firm/training', { staffNo: 'S009', staffName: 'Manual Person', trainingName: 'PEP awareness', deliveryChannel: 'ONLINE', dueDate: '31-Dec-2026', completedDate: '18-Dec-2026' })).status, 201);
+  assert.equal((await admin.client.post('/firm/training', { staffNo: 'S009', staffName: 'Manual Person', trainingName: 'PEP awareness', deliveryChannel: 'ONLINE', dueDate: '31-Dec-2026', completedDate: '18-Dec-2026' })).status, 409);
+  assert.equal((await admin.client.post('/firm/training', { staffNo: 'S010', staffName: 'X', trainingName: 'Z', deliveryChannel: 'ONLINE', completedDate: '2026-02-31' })).status, 400);
+  assert.equal((await admin.client.post('/firm/training', { staffNo: 'S010', staffName: 'X', trainingName: 'Z', deliveryChannel: 'post', completedDate: '18-Dec-2026' })).status, 400, 'the channel must be face to face or online');
   assert.equal((await officer.client.get('/firm/training/export.xlsx')).status, 200);
   assert.throws(() => app.db.exec("DELETE FROM m11_training"), /cannot be deleted/);
   assert.throws(() => app.db.exec("UPDATE m11_training SET staff_name = 'x'"), /cannot be edited/);

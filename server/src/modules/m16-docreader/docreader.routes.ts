@@ -13,7 +13,7 @@ import { COMPANY_KEYS, CORPORATE_DOC_TYPES, IDENTITY_DOC_TYPES, READABLE, extrac
 import type { ExtractedDocument } from './extract.ts';
 import { buildReaderPdf } from './reader-pdf.ts';
 import { buildStructure } from './structure.ts';
-import type { StructureInput } from './structure.ts';
+import type { StructureInput, TreeNode } from './structure.ts';
 
 /**
  * Document reader: upload several documents, get the details the AI could read as editable suggestions, and produce a PDF
@@ -76,6 +76,29 @@ export function docReaderRoutes(deps: Deps): Router {
     };
   };
 
+  /** Boxes sent back by the chart editor: every text clipped, ids and parents checked so the result is always one tree with a single root. */
+  const cleanTree = (v: unknown): TreeNode[] => {
+    const clip = (x: unknown, n: number) => (typeof x === 'string' ? x.trim().slice(0, n) : '');
+    const raw = (Array.isArray(v) ? v : []).slice(0, 120);
+    const ids = new Set<string>();
+    const out: TreeNode[] = [];
+    for (const n of raw) {
+      const id = clip(n?.id, 40);
+      if (!id || ids.has(id)) continue;
+      ids.add(id);
+      out.push({
+        id, parentId: typeof n?.parentId === 'string' && n.parentId ? clip(n.parentId, 40) : null, name: clip(n?.name, 200),
+        kind: ['person', 'company', 'placeholder', 'blank'].includes(n?.kind) ? n.kind : 'blank', role: clip(n?.role, 80), percent: clip(n?.percent, 10).replace(/[^0-9.]/g, ''),
+        nationality: clip(n?.nationality, 80), detail: clip(n?.detail, 300), edge: ['ownership', 'management', 'missing'].includes(n?.edge) ? n.edge : 'ownership',
+      });
+    }
+    const roots = out.filter((n) => n.parentId === null);
+    const keep = new Set<string>();
+    const walk = (id: string) => { if (keep.has(id)) return; keep.add(id); out.filter((n) => n.parentId === id).forEach((n) => walk(n.id)); };
+    if (roots[0]) walk(roots[0].id);
+    return out.filter((n) => keep.has(n.id));
+  };
+
   /** Builds the company structure chart from the (edited) owners, officers and links. Missing parts come back as marked empty boxes. */
   r.post('/structure', (req, res) => {
     const s = buildStructure(cleanStructure(req.body));
@@ -91,7 +114,8 @@ export function docReaderRoutes(deps: Deps): Router {
     const owners = (Array.isArray(b.owners) ? b.owners : []).slice(0, 40).map((o: any) => ({ name: clean(o?.name, 200), percent: typeof o?.percent === 'number' ? o.percent : null, nationality: clean(o?.nationality, 80) }));
     const links = (Array.isArray(b.links) ? b.links : []).slice(0, 80).map((l: any) => ({ owner: clean(l?.owner, 200), owned: clean(l?.owned, 200), percent: typeof l?.percent === 'number' ? l.percent : null }));
     const sources = (Array.isArray(b.sources) ? b.sources : []).slice(0, 10).map((s: unknown) => clean(s, 200));
-    const structure = b.structure === true ? buildStructure(cleanStructure(b)) : null;
+    // The chart is drawn from the boxes as the user left them (edited, added or deleted), not rebuilt from the tables.
+    const structure = Array.isArray(b.structureNodes) ? { nodes: cleanTree(b.structureNodes), missing: (Array.isArray(b.structureMissing) ? b.structureMissing : []).slice(0, 20).map((m: unknown) => clean(m, 300)).filter(Boolean) } : null;
     const officers = structure ? cleanStructure(b).officers : [];
     const pdf = await buildReaderPdf({ firmName: one(db, 'SELECT name FROM organizations WHERE id = ?', tenantOf(res)).name, generatedBy: user.displayName, generatedAt: now(), fields, owners, officers, links, structure, sources });
     audit(db, { orgId: tenantOf(res), actor: user, category: 'CDD', action: 'DOCUMENT_READER_PDF', objectType: 'DOCUMENT_READER', objectId: 'session', details: { fields: fields.length } });

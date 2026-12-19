@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ApiError, api, fmt, label } from '../api';
+import { ApiError, api, countryName, fmt, label } from '../api';
 import type { TemplateDefinition } from '../api';
 import { ErrorNote, useSession } from '../App';
 import { DateInput, FormRenderer, newItemId } from '../components/FormRenderer';
 import { Organogram } from '../components/Organogram';
+import { StructureEditor } from '../components/StructureEditor';
+import type { TreeNode } from '../components/StructureEditor';
 import { ScreeningResult } from './Sanctions';
 import { AssessmentView, CaseRiskCard } from './Risk';
 import type { Answers, ErrorMap } from '../components/FormRenderer';
@@ -15,8 +17,8 @@ const kb = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024)
 /** Related parties (entries of repeatable sections) a document can be linked to. */
 function partiesOf(def: TemplateDefinition, answers: Answers) {
   const out: { ref: string; name: string }[] = [];
-  for (const s of def.sections.filter((x) => x.repeatable)) {
-    const first = s.fields.find((f) => f.type === 'text');
+  for (const s of def.sections.filter((x) => x.repeatable && x.fields.some((f) => f.dataRole === 'PARTY_NAME'))) {
+    const first = s.fields.find((f) => f.dataRole === 'PARTY_NAME') ?? s.fields.find((f) => f.type === 'text');
     (Array.isArray(answers[s.id]) ? answers[s.id] : []).forEach((item: any, i: number) => {
       if (item?._id) out.push({ ref: `${s.id}:${item._id}`, name: (first && item[first.id]) || `${s.title} entry ${i + 1}` });
     });
@@ -46,6 +48,7 @@ export function CddDetail() {
   const [fill, setFill] = useState<any>(null);
   const [screen, setScreen] = useState<any>(null);
   const [risk, setRisk] = useState<any>(null);
+  const [structure, setStructure] = useState<{ nodes: TreeNode[]; missing: string[] } | null>(null);
   const [busy, setBusy] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -161,6 +164,36 @@ export function CddDetail() {
       if (dirty && !(await saveDraft())) return;
       const r = await api('POST', '/firm/sanctions/screen-customer', { customerId: c.id });
       setScreen(r);
+      // "Is there adverse news about the customer?" is answered from the public-domain search: Yes when it found articles about this person, No when it found none.
+      const st = r?.adverseMedia?.status;
+      const sec = def.sections.find((x) => !x.repeatable && x.fields.some((f) => f.riskRole === 'ADVERSE_NEWS'));
+      const fld = sec?.fields.find((f) => f.riskRole === 'ADVERSE_NEWS');
+      if (sec && fld && (st === 'POTENTIAL_ADVERSE' || st === 'CLEAR') && editing) {
+        const next = { ...answers, [sec.id]: { ...(answers[sec.id] ?? {}), [fld.id]: st === 'POTENTIAL_ADVERSE' } };
+        const saved = await run(() => api('PATCH', `${base}/draft`, { answers: next, expectedRowVersion: c.rowVersion }), `“${fld.label}” was filled in from the screening result: ${st === 'POTENTIAL_ADVERSE' ? 'Yes' : 'No'}. You can change it.`);
+        if (!saved) setAnswers(next);
+      }
+    } catch (e) { fail(e); } finally { setBusy(''); }
+  };
+  /** Draws the structure of a company case from its owners, directors and signatories. Not saved: it is a working picture to check and correct. */
+  const generateStructure = async () => {
+    setError(null); setMsg(''); setBusy('struct');
+    try {
+      const fieldBy = (pick: (f: any) => boolean) => { for (const sg of def.sections.filter((x) => !x.repeatable)) { const f = sg.fields.find(pick); if (f) return answers[sg.id]?.[f.id]; } return undefined; };
+      const partySection = def.sections.find((x) => x.repeatable && x.fields.some((f) => f.dataRole === 'PARTY_NAME'));
+      const items: any[] = partySection && Array.isArray(answers[partySection.id]) ? answers[partySection.id] : [];
+      const fid = (pick: (f: any) => boolean) => partySection?.fields.find(pick)?.id;
+      const nameId = fid((f) => f.dataRole === 'PARTY_NAME'); const roleId = fid((f) => f.id === 'party_role'); const pctId = fid((f) => f.riskRole === 'PARTY_PERCENT'); const natId = fid((f) => f.riskRole === 'PARTY_NATIONALITY');
+      const rows = items.filter((it) => nameId && String(it[nameId] ?? '').trim());
+      const owners = rows.filter((it) => !roleId || ['ubo', 'shareholder', undefined, ''].includes(it[roleId])).map((it) => ({
+        name: String(it[nameId!]).trim(), percent: typeof it[pctId!] === 'number' ? it[pctId!] : null, nationality: it[natId!] ? countryName(it[natId!]) : '', roles: it[roleId!] === 'ubo' ? ['UBO'] : [] }));
+      const officers = rows.filter((it) => roleId && ['director', 'signatory'].includes(it[roleId])).map((it) => ({
+        name: String(it[nameId!]).trim(), role: it[roleId!] === 'director' ? 'Director' : 'Authorised signatory', nationality: it[natId!] ? countryName(it[natId!]) : '' }));
+      const incorporation = fieldBy((f) => f.riskRole === 'NATIONALITY');
+      const r = await api('POST', '/firm/doc-reader/structure', {
+        companyName: String(fieldBy((f) => f.dataRole === 'COMPANY_NAME') ?? c.displayLabel ?? ''), jurisdiction: incorporation ? countryName(incorporation) : '', owners, officers, links: [],
+      });
+      setStructure(r);
     } catch (e) { fail(e); } finally { setBusy(''); }
   };
   const runRisk = async () => {
@@ -251,53 +284,27 @@ export function CddDetail() {
               </tbody>
             </table>
             <p className="muted small">Documents cannot be removed once the case has been submitted; after a return you can only add more. Required categories: {categories.filter((x) => x.required).map((x) => x.label).join(', ') || 'none'}.</p>
-            {editing && (
-              <form className="section" onSubmit={attach}>
-                <h3>Upload a document</h3>
-                <div className="grid3">
-                  <label className="f">Category <span className="req">*</span>
-                    <select value={upload.categoryId} onChange={(e) => setUpload({ ...upload, categoryId: e.target.value, docType: '' })} required>
-                      <option value="">Select…</option>{categories.map((x) => <option key={x.id} value={x.id}>{x.label}{x.required ? ' (required)' : ''}</option>)}
-                    </select></label>
-                  {typesOf(upload.categoryId).length > 0 && (
-                    <label className="f">Type of document <span className="req">*</span>
-                      <select value={upload.docType} onChange={(e) => setUpload({ ...upload, docType: e.target.value })} required>
-                        <option value="">Select…</option>{typesOf(upload.categoryId).map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
-                      </select></label>
-                  )}
-                  <label className="f">Related party
-                    <select value={upload.partyRef} onChange={(e) => setUpload({ ...upload, partyRef: e.target.value })}>
-                      <option value="">The customer</option>{parties.map((x) => <option key={x.ref} value={x.ref}>{x.name}</option>)}
-                    </select></label>
-                  <label className="f">Document date<DateInput value={upload.documentDate} set={(v) => setUpload({ ...upload, documentDate: v })} noFuture /></label>
-                </div>
-                <div className="row" style={{ marginTop: 10 }}>
-                  <input type="file" ref={fileRef} accept={meta.upload.extensions.join(',')} required style={{ flex: 1 }}
-                    onDragOver={(e) => e.preventDefault()} />
-                  <button className="primary">Upload</button>
-                </div>
-                <div className="muted small">Choose a file or drop it on the control. Accepted: {meta.upload.extensions.join(', ')} up to {kb(meta.upload.maxBytes)}. Files are not scanned for malware in this prototype.</div>
-              </form>
-            )}
           </div>
 
-          {editing && me.roles.includes('CDD_MAKER') && has('M16') && (
-            <div className="card checks-card">
-              <h2>Fill from the documents</h2>
-              <p className="muted small">Reads the identity and company documents you uploaded and fills the <b>empty</b> fields: name as per passport, date of birth, passport and ID numbers and dates, place of birth, nationality, company name, owners with their percentage and the ownership structure. Passport numbers and dates are checked against the passport's own check digits. Nothing is final: every value stays editable, and anything the reader was unsure about is marked.</p>
-              <button className="primary" onClick={autofill} disabled={busy === 'fill' || d.documents.length === 0}>{busy === 'fill' ? 'Reading the documents…' : 'Fill from documents'}</button>
-              {d.documents.length === 0 && <span className="muted small"> Upload a document first.</span>}
-              {fill && fill.links.length > 0 && <><h3 style={{ marginTop: 16 }}>Ownership structure found in the documents</h3><Organogram links={fill.links} /></>}
-              {fill && fill.warnings.map((w: string, i: number) => <div className="hint warn" key={i}>⚠ {w}</div>)}
+          {structure && (
+            <div className="card">
+              <div className="spread"><h2 style={{ margin: 0 }}>Company structure</h2><button className="sm" onClick={() => setStructure(null)}>Close the chart</button></div>
+              <StructureEditor nodes={structure.nodes} onChange={(nodes) => setStructure({ ...structure, nodes })} />
             </div>
           )}
 
-          {rev.isCurrent && has('M02') && p.canEdit && (
+          {fill && (fill.links.length > 0 || fill.warnings.length > 0) && (
             <div className="card checks-card">
-              <h2>Screening</h2>
-              <p className="muted small">Checks the customer's name and the owners against the UN, UAE, OFAC, EU and UK lists, and searches public adverse media for financial crime and sanctions.</p>
-              <button className="primary" onClick={runScreening} disabled={busy === 'screen'}>{busy === 'screen' ? 'Screening… (can take a minute)' : 'Run Screening'}</button>
-              {screen && <div style={{ marginTop: 14 }}><ScreeningResult d={screen} canDecide={me.roles.some((x) => ['CDD_MAKER', 'CDD_CHECKER', 'COMPLIANCE_OFFICER'].includes(x))} onChanged={setScreen} /></div>}
+              <h2>Read from the documents</h2>
+              {fill.links.length > 0 && <><h3 style={{ marginTop: 4 }}>Ownership structure found in the documents</h3><Organogram links={fill.links} /></>}
+              {fill.warnings.map((w: string, i: number) => <div className="hint warn" key={i}>⚠ {w}</div>)}
+            </div>
+          )}
+
+          {screen && (
+            <div className="card checks-card">
+              <h2>Screening result</h2>
+              <ScreeningResult d={screen} canDecide={me.roles.some((x) => ['CDD_MAKER', 'CDD_CHECKER', 'COMPLIANCE_OFFICER'].includes(x))} onChanged={setScreen} />
             </div>
           )}
 
@@ -324,7 +331,49 @@ export function CddDetail() {
           )}
         </div>
 
-        <div>
+        <div className="sidecol">
+          {editing && (
+            <div className="card side-actions">
+              <h2>Actions</h2>
+              <form onSubmit={attach}>
+                <h3 style={{ marginTop: 0 }}>Upload a document</h3>
+                <label className="f">Category <span className="req">*</span>
+                  <select value={upload.categoryId} onChange={(e) => setUpload({ ...upload, categoryId: e.target.value, docType: '' })} required>
+                    <option value="">Select…</option>{categories.map((x) => <option key={x.id} value={x.id}>{x.label}{x.required ? ' (required)' : ''}</option>)}
+                  </select></label>
+                {typesOf(upload.categoryId).length > 0 && (
+                  <label className="f" style={{ marginTop: 8 }}>Type of document <span className="req">*</span>
+                    <select value={upload.docType} onChange={(e) => setUpload({ ...upload, docType: e.target.value })} required>
+                      <option value="">Select…</option>{typesOf(upload.categoryId).map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+                    </select></label>
+                )}
+                <label className="f" style={{ marginTop: 8 }}>Related party
+                  <select value={upload.partyRef} onChange={(e) => setUpload({ ...upload, partyRef: e.target.value })}>
+                    <option value="">The customer</option>{parties.map((x) => <option key={x.ref} value={x.ref}>{x.name}</option>)}
+                  </select></label>
+                <label className="f" style={{ marginTop: 8 }}>Document date<DateInput value={upload.documentDate} set={(v) => setUpload({ ...upload, documentDate: v })} noFuture /></label>
+                <input type="file" ref={fileRef} accept={meta.upload.extensions.join(',')} required style={{ marginTop: 8 }} onDragOver={(e) => e.preventDefault()} />
+                <div className="muted small" style={{ margin: '4px 0 8px' }}>{meta.upload.extensions.join(', ')} up to {kb(meta.upload.maxBytes)}. Not scanned for malware in this prototype.</div>
+                <button className="primary block">Upload</button>
+              </form>
+              {me.roles.includes('CDD_MAKER') && has('M16') && (
+                <div className="side-step">
+                  <button className="primary block" onClick={autofill} disabled={busy === 'fill' || d.documents.length === 0} title="Reads the identity and company documents and fills the empty fields. Every value stays editable.">{busy === 'fill' ? 'Reading the documents…' : 'Fill from documents'}</button>
+                  {d.documents.length === 0 && <div className="muted small">Upload a document first.</div>}
+                </div>
+              )}
+              {has('M02') && (
+                <div className="side-step">
+                  <button className="primary block" onClick={runScreening} disabled={busy === 'screen'} title="UN, UAE, OFAC, EU and UK lists, internal watchlist and public adverse media.">{busy === 'screen' ? 'Screening… (can take a minute)' : 'Run Screening'}</button>
+                </div>
+              )}
+              {c.customerType === 'COMPANY' && has('M16') && (
+                <div className="side-step">
+                  <button className="block" onClick={generateStructure} disabled={busy === 'struct'}>{busy === 'struct' ? 'Drawing…' : structure ? 'Redraw the company structure' : 'Generate company structure'}</button>
+                </div>
+              )}
+            </div>
+          )}
           {(c.status === 'PENDING_APPROVAL' || c.status === 'APPROVED') && <CaseRiskCard customerId={c.id} status={c.status} />}
           {(p.canDecide || p.canAddNote) && rev.isCurrent && (
             <div className="card">
@@ -350,50 +399,6 @@ export function CddDetail() {
               )}
             </div>
           )}
-
-          <div className="card">
-            <h2>Approval</h2>
-            {d.approval.steps.length === 0 && <div className="muted">The approval route is assigned when the record is submitted, from its risk rating.</div>}
-            {d.approval.routeReason && <div className="small muted" style={{ marginBottom: 8 }}>{d.approval.routeReason}</div>}
-            {d.approval.steps.map((s: any, i: number) => (
-              <div key={i} style={{ marginBottom: 6 }}>
-                <b>Level {i + 1}</b>: {s.roles.map(label).join(' or ')}{' '}
-                {d.approval.currentLevel === i + 1 && <span className="badge PENDING">Awaiting decision</span>}
-              </div>
-            ))}
-            <div className="section timeline">
-              <h3>Decisions</h3>
-              {d.decisions.length === 0 && <div className="muted">No decisions yet.</div>}
-              {d.decisions.map((x: any) => (
-                <div key={x.id}>
-                  <span className={`badge ${x.decision}`}>{label(x.decision)}</span> revision {x.revisionNo}, level {x.level}
-                  <div className="small">{x.actor} · {fmt(x.decidedAt)} · opened {x.documentsOpened} of {x.documentsTotal} document(s)</div>
-                  {x.comment && <div style={{ whiteSpace: 'pre-wrap' }}>{x.comment}</div>}
-                </div>
-              ))}
-            </div>
-            {d.notes && d.notes.length > 0 && (
-              <div className="section timeline">
-                <h3>Internal reviewer notes</h3>
-                {d.notes.map((n: any) => <div key={n.id}><div className="small muted">{n.actor} · {fmt(n.createdAt)} · revision {n.revisionNo}</div><div style={{ whiteSpace: 'pre-wrap' }}>{n.text}</div></div>)}
-              </div>
-            )}
-          </div>
-
-          <div className="card">
-            <h2>Revisions</h2>
-            <table>
-              <tbody>
-                {d.revisions.map((r: any) => (
-                  <tr key={r.id} style={r.id === rev.id ? { background: '#f1f6ff' } : undefined}>
-                    <td><button className="link" onClick={() => setParams(r.id === c.currentRevisionId ? {} : { revisionId: r.id })}>Revision {r.revisionNo}</button>
-                      <div className="muted small">{r.maker} · template v{r.templateVersion} · {fmt(r.submittedAt ?? r.createdAt)}</div></td>
-                    <td className="right"><span className={`badge ${r.state}`}>{label(r.state)}</span>{r.id === c.approvedRevisionId ? <div className="small muted">approved snapshot</div> : null}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
 
         </div>
       </div>
