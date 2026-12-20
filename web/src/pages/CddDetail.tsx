@@ -140,22 +140,36 @@ export function CddDetail() {
       let added = 0;
       const partySection = def.sections.find((x) => x.repeatable && x.fields.some((f) => f.dataRole === 'PARTY_NAME'));
       if (partySection && r.parties.length) {
-        const nameF = partySection.fields.find((f) => f.dataRole === 'PARTY_NAME')!.id;
-        const pctF = partySection.fields.find((f) => f.riskRole === 'PARTY_PERCENT')?.id;
-        const natF = partySection.fields.find((f) => f.riskRole === 'PARTY_NATIONALITY')?.id;
+        const fid = (pick: (f: any) => boolean) => partySection.fields.find(pick)?.id;
+        const nameF = fid((f) => f.dataRole === 'PARTY_NAME')!;
+        const roleF = fid((f) => f.id === 'party_role');
+        const pctF = fid((f) => f.riskRole === 'PARTY_PERCENT');
+        const natF = fid((f) => f.riskRole === 'PARTY_NATIONALITY');
+        const dobF = fid((f) => f.id === 'date_of_birth' && f.type === 'date');
+        const idF = fid((f) => f.id === 'id_number');
+        const same = (a: string, b: string) => a.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean).sort().join(' ') === b.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean).sort().join(' ');
         const existing: any[] = (Array.isArray(next[partySection.id]) ? next[partySection.id] : []).filter((it: any) => it && Object.keys(it).some((k) => k !== '_id' && it[k] !== '' && it[k] != null));
         for (const p of r.parties) {
-          if (existing.some((it) => String(it[nameF] ?? '').toLowerCase() === p.name.toLowerCase())) continue;
+          const have = existing.find((it) => same(String(it[nameF] ?? ''), p.name));
+          if (have) {
+            // A person already on the form keeps what the maker typed; only blank details are filled from the documents.
+            if (dobF && !have[dobF] && p.dateOfBirth) have[dobF] = p.dateOfBirth;
+            if (idF && !have[idF] && p.idNumber) have[idF] = p.idNumber;
+            if (natF && !have[natF] && p.nationality) have[natF] = p.nationality;
+            continue;
+          }
           const item: any = { _id: newItemId(), [nameF]: p.name };
+          if (roleF && p.role) item[roleF] = p.role;
           if (pctF && p.percent !== null) item[pctF] = p.percent;
           if (natF && p.nationality) item[natF] = p.nationality;
-          if (!item.party_role && partySection.fields.some((f) => f.id === 'party_role')) item.party_role = p.percent !== null && p.percent >= 25 ? 'ubo' : 'shareholder';
+          if (dobF && p.dateOfBirth) item[dobF] = p.dateOfBirth;
+          if (idF && p.idNumber) item[idF] = p.idNumber;
           existing.push(item); added++;
         }
         next[partySection.id] = existing;
       }
       setAnswers(next); setDirty(true); setHints(newHints); setFill(r);
-      setMsg(`Filled ${filled} field(s)${added ? ` and added ${added} owner(s)` : ''} from the documents${kept ? `; ${kept} field(s) you had already filled were left alone` : ''}. Check every highlighted value against the document, then save.`);
+      setMsg(`Filled ${filled} field(s)${added ? ` and added ${added} related part${added === 1 ? 'y' : 'ies'} (owners, directors and signatories named in the documents)` : ''} from the documents${kept ? `; ${kept} field(s) you had already filled were left alone` : ''}.${r.otherNames?.length ? ` Also named, with no matching role on the form: ${r.otherNames.map((x: any) => `${x.name} (${x.role})`).join(', ')}.` : ''} Check every value against the document, then save. People added from an identity document need their role chosen.`);
     } catch (e) { fail(e); } finally { setBusy(''); }
   };
   const runScreening = async () => {

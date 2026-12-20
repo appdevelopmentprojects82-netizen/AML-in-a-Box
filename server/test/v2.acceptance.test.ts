@@ -447,7 +447,7 @@ test('V15 Modules and migration: the new modules are listed, the audit chain hol
   const mods = (await officer.client.get('/modules')).body;
   assert.deepEqual(mods.filter((m: any) => m.enabled).map((m: any) => m.id), ['M01', 'M02', 'M03', 'M07', 'M09', 'M10', 'M13', 'M15', 'M16']);
   assert.equal(mods.find((m: any) => m.id === 'M01').name, 'Onboarding');
-  assert.equal(mods.find((m: any) => m.id === 'M15').name, '360 Database');
+  assert.equal(mods.find((m: any) => m.id === 'M15').name, '360 Customer View');
   assert.equal(one(app.db, "SELECT COUNT(*) AS n FROM m02_list_versions WHERE source NOT IN ('UN','UAE','OFAC','EU','UK')").n, 0);
   assert.equal(verifyAuditChain(app.db), null);
 });

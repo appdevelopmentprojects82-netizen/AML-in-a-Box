@@ -101,7 +101,7 @@ function FieldEditor({ f, published, types, repeatable, onChange, onMove, onDele
               </select></label>
           )}
           {DATA_ROLE_FOR_TYPE[f.type] && (
-            <label className="f" style={{ gridColumn: '1 / -1' }}>What this field holds (used to fill it from documents, in the 360 Database and in SAR/STR reports)
+            <label className="f" style={{ gridColumn: '1 / -1' }}>What this field holds (used to fill it from documents, in the 360 Customer View and in goAML reports)
               <select value={f.dataRole ?? ''} onChange={(e) => onChange({ ...f, dataRole: e.target.value || undefined })}>
                 <option value="">Nothing special</option>
                 {DATA_ROLE_FOR_TYPE[f.type].filter((r) => repeatable === (r === 'PARTY_NAME')).map((r) => <option key={r} value={r}>{DATA_ROLE_LABEL[r]}</option>)}

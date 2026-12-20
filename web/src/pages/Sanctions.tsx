@@ -210,7 +210,7 @@ export function SanctionsPage() {
   }, [enabled, filter]);
   useEffect(() => { load(); }, [load]);
 
-  const head = <div className="head"><div><h1>Screening</h1><div className="muted">Type a name, run the screening, and read the result below. Lists: UN, UAE, OFAC, EU and UK, plus public adverse media. A reviewer records the final true or false match.</div></div></div>;
+  const head = <div className="head"><div><h1>Quick Screen</h1><div className="muted">Type a name, run the screening, and read the result below. Lists: UN, UAE, OFAC, EU and UK, plus public adverse media. A reviewer records the final true or false match.</div></div></div>;
   if (!enabled) return <>{head}<div className="notice info">This module is not enabled for your firm.</div></>;
   if (!st) return <>{head}<ErrorNote error={error} /></>;
 
@@ -289,7 +289,7 @@ export function ScreeningPage() {
   }, [id]);
   return (
     <>
-      <div className="head"><div><div className="small"><Link to="/screening">Screening</Link> /</div><h1>Screening result</h1></div></div>
+      <div className="head"><div><div className="small"><Link to="/screening">Quick Screen</Link> /</div><h1>Screening result</h1></div></div>
       <ErrorNote error={error} />
       {d && <ScreeningResult d={d} canDecide={canDecide} onChanged={setD} />}
     </>

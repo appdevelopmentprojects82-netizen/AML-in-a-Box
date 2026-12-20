@@ -459,7 +459,7 @@ export function cddRoutes(deps: Deps): Router {
     const merged = mergeDocuments(extracted.filter((x) => x.readable));
     cddAudit(user, 'CDD_AUTOFILL_RUN', c.id, { documents: docs.length, suggestions: merged.fields.length });
     res.json({ model: status.model, documents: extracted.map((x) => ({ fileName: x.fileName, readable: x.readable, documentType: x.documentType, warnings: x.warnings })),
-      ...suggestFromExtraction(definitionOf(rev.template_version_id), merged), warnings: merged.warnings });
+      ...suggestFromExtraction(definitionOf(rev.template_version_id), merged, extracted.filter((x) => x.readable)), warnings: merged.warnings });
   });
 
   // Removes the link from the current draft only. The file and any earlier frozen revision keep it.

@@ -374,7 +374,8 @@ test('X09 Training records: template, upload, validation, search, no editing or 
   ws.addRow(['S004', 'Bad Channel', 'AML basics', 'by post', '', '01-Dec-2026']);
   ws.addRow([]);
   const file = Buffer.from(await wb.xlsx.writeBuffer());
-  assert.equal((await maker.client.upload('/firm/training/upload', {}, 'training.xlsx', file)).status, 403, 'a maker only reads');
+  assert.equal((await auditor.client.upload('/firm/training/upload', {}, 'training.xlsx', file)).status, 403, 'a read-only auditor cannot add records');
+  assert.equal((await maker.client.get('/firm/training')).body.canWrite, true, 'a maker can add training records');
   assert.equal((await officer.client.upload('/firm/training/upload', {}, 'training.csv', Buffer.from('a,b'))).status, 415);
   const up = await officer.client.upload('/firm/training/upload', {}, 'training.xlsx', file);
   assert.equal(up.status, 200, JSON.stringify(up.body));
@@ -454,4 +455,18 @@ test('X12 The overnight screening runs once after 02:00 UAE time, catches up whe
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.ok(r.body.screened >= 2);
   assert.ok(all(app.db, "SELECT 1 FROM audit_events WHERE action = 'OVERNIGHT_SCREENING_RUN_MANUALLY'").length >= 1);
+});
+
+test('X13 360 Customer View: lists every onboarded customer in alphabetical order, and only onboarded ones', async () => {
+  const r = await officer.client.get('/firm/db360/customers');
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.ok(r.body.total >= 1 && r.body.total === r.body.items.length);
+  assert.ok(r.body.items.some((c: any) => c.customerId === alertCustomer), 'the approved customer is listed');
+  assert.ok(r.body.items.every((c: any) => ['APPROVED', 'AMENDMENT_DRAFT'].includes(c.status)), 'drafts and pending cases are not onboarded customers');
+  const names = r.body.items.map((c: any) => c.name);
+  assert.deepEqual(names, [...names].sort((a: string, b: string) => a.localeCompare(b, 'en', { sensitivity: 'base' })), 'A to Z');
+  assert.equal((await maker.client.post('/firm/cdd', { customerType: 'INDIVIDUAL' })).status, 201);
+  const after = (await officer.client.get('/firm/db360/customers')).body;
+  assert.equal(after.total, r.body.total, 'a new draft does not appear in the list');
+  assert.equal((await admin.client.get('/firm/db360/customers')).status, 403, 'a firm admin has no customer access');
 });

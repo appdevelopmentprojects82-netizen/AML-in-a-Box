@@ -72,6 +72,25 @@ export function searchCustomers(db: Deps['db'], orgId: string, user: AuthUser, q
   return items.slice(0, limit);
 }
 
+/** Every onboarded customer (approved, or approved and being amended) the person may see, in alphabetical order by name. */
+export function listOnboardedCustomers(db: Deps['db'], orgId: string, user: AuthUser) {
+  const vis = visibleCddCustomersV1(db, orgId, user);
+  const risk = latestRiskRatingsV1(db, orgId);
+  const screening = latestScreeningStatusV1(db, orgId);
+  const items = [];
+  for (const id of listCddIdentitiesV1(db, orgId)) {
+    if (id.status !== 'APPROVED' && id.status !== 'AMENDMENT_DRAFT') continue;
+    if (vis !== 'ALL' && !vis.has(id.customerId)) continue;
+    const rk = risk.get(id.customerId);
+    items.push({
+      customerId: id.customerId, customerNumber: id.customerNumber, customerType: id.customerType, status: id.status, name: id.name, matchedOn: [] as string[],
+      passportNumber: id.data.PASSPORT_NUMBER ?? null, nationalId: id.data.NATIONAL_ID_NUMBER ?? null, phone: id.data.PHONE ?? null, email: id.data.EMAIL ?? null,
+      risk: rk ? (rk.status === 'INCOMPLETE' ? 'INCOMPLETE' : rk.overall) : null, screening: screening.get(id.customerId)?.status ?? null, adverseMedia: null, createdAt: id.createdAt,
+    });
+  }
+  return items.sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) || a.customerNumber.localeCompare(b.customerNumber));
+}
+
 export function db360Routes(deps: Deps): Router {
   const { db, store } = deps;
   const r = Router();
@@ -83,6 +102,12 @@ export function db360Routes(deps: Deps): Router {
     const items = searchCustomers(db, tenantOf(res), currentUser(res), q);
     // The query is personal data: only its length is logged.
     audit(db, { orgId: tenantOf(res), actor: currentUser(res), category: 'CDD', action: 'DB360_SEARCH', objectType: 'DB360', objectId: 'search', details: { queryLength: q.length, results: items.length } });
+    res.json({ total: items.length, items });
+  });
+
+  /** All onboarded customers, A to Z, for the list under the search box. */
+  r.get('/customers', (_req, res) => {
+    const items = listOnboardedCustomers(db, tenantOf(res), currentUser(res));
     res.json({ total: items.length, items });
   });
 

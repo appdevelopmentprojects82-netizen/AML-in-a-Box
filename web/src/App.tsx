@@ -21,6 +21,7 @@ import { DocReaderPage } from './pages/DocReader';
 import { PoliciesPage } from './pages/Policies';
 import { WatchlistPage } from './pages/Watchlist';
 import { MasterCountryRiskPage } from './pages/CountryRisk';
+import { Bell, Icon, Mark } from './components/Icons';
 
 interface Session { me: Me; meta: Meta; modules: ModuleInfo[]; reload: () => Promise<void>; logout: () => Promise<void> }
 const Ctx = createContext<Session | null>(null);
@@ -57,7 +58,7 @@ function Login({ onDone }: { onDone: () => Promise<void> }) {
   return (
     <div className="login-wrap"><div className="login">
       <div className="card">
-        <div className="logo"><div className="mark">A</div><div><h1 style={{ margin: 0 }}>AML-in-a-Box</h1><div className="muted small">Compliance platform · prototype</div></div></div>
+        <div className="logo"><Mark size={44} /><div><div className="brand__name" style={{ fontSize: 16 }}>KESTREL INTELLIGENCE</div><div className="brand__tagline">Smart AML &amp; governance</div></div></div>
         <p className="muted">Master Configurer and firm sign-in</p>
         <div className="notice warn">Synthetic test data only. Do not enter real customer information.</div>
         <ErrorNote error={error} />
@@ -138,7 +139,8 @@ function Notifications() {
   };
   return (
     <>
-      <button onClick={toggle} aria-label="Notifications">🔔 {unread > 0 && <span className="badge REJECTED">{unread}</span>}</button>
+      <button className="bell" onClick={toggle} aria-label={unread ? `Notifications, ${unread} new` : 'Notifications'} aria-expanded={open}><Bell />{unread > 0 && <span className="bell__badge">{unread}</span>}</button>
+      {open && <div className="profile-shade" onClick={() => { setOpen(false); load(); }} />}
       {open && (
         <div className="pop">
           {items.length === 0 && <div className="muted">No notifications.</div>}
@@ -176,7 +178,7 @@ function ProfileMenu() {
     try { await api('POST', '/auth/switch-profile', { role }); setOpen(false); await reload(); nav('/home'); } catch (e) { setErr((e as Error).message); }
   };
   return (
-    <div className="profile">
+    <div className="profile-menu">
       <button className="avatar" onClick={() => setOpen(!open)} aria-label="Profile" aria-expanded={open}>{initials(name)}</button>
       {open && (
         <>
@@ -210,16 +212,22 @@ function Shell({ children }: { children: ReactNode }) {
   const home = pathname === '/home';
   return (
     <div className="shell">
-      <header className="bar">
-        <NavLink to="/home" className="brand"><span className="mark">A</span><span>AML-in-a-Box<small>{me.isMaster ? 'Vendor · Master Configurer' : me.orgName}</small></span></NavLink>
-        {!home && <NavLink to="/home">⌂ All modules</NavLink>}
-        <span className="spacer" />
-        {!me.isMaster && <Notifications />}
-        <span className="who">{cleanName(me.displayName)}<br /><span className="muted small">{accessOf(me)}</span></span>
-        <ProfileMenu />
-      </header>
-      <div className="main">
-        <div className="content">{children}</div>
+      <div className="app__inner">
+        <header className="topbar">
+          <div className="topleft">
+            <NavLink to="/home" className="brand" aria-label="Home">
+              <Mark />
+              <span><span className="brand__name">KESTREL INTELLIGENCE</span><br /><span className="brand__tagline">{me.isMaster ? 'Vendor · Master Configurer' : `Smart AML & governance · ${me.orgName}`}</span></span>
+            </NavLink>
+            {!home && <NavLink to="/home" className="homebtn" aria-label="Home" title="Home"><Icon name="home" size={22} /></NavLink>}
+          </div>
+          <div className="profile">
+            {!me.isMaster && <Notifications />}
+            <div className="profile__name"><strong>{cleanName(me.displayName)}</strong><span>{accessOf(me)}</span></div>
+            <ProfileMenu />
+          </div>
+        </header>
+        <main className="content">{children}</main>
       </div>
     </div>
   );

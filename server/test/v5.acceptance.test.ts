@@ -166,3 +166,31 @@ test('Z02 a draft cannot be saved with sources of income that are not amounts, a
   const bad = await maker.client.req('PATCH', `/firm/cdd/${c.body.customer.id}/draft`, { answers: { income_sources: [{ _id: 'a', income_source: 'lottery', income_amount: 5 }] }, expectedRowVersion: first.body.customer.rowVersion });
   assert.equal(bad.status, 422, 'a source that is not in the list is refused');
 });
+
+test('Z03 Fill from documents (company): owners, directors, signatories and ID holders are all caught once each; an individual form gets no related parties', async () => {
+  const { validateExtraction } = await import('../src/modules/m16-docreader/extract.ts');
+  const { suggestFromExtraction } = await import('../src/modules/m01-cdd/autofill.ts');
+  const { mergeDocuments } = await import('../src/modules/m16-docreader/extract.ts');
+  const licence = validateExtraction('licence.pdf', {
+    documentType: 'trade_license', fields: { companyName: { value: 'Test Trading LLC', confidence: 1 } },
+    owners: [{ name: 'Ahmed Khan', kind: 'person', percent: 57, nationality: 'Pakistan', roles: ['Shareholder'] }, { name: 'Holdco Ltd', kind: 'company', percent: 43, roles: [] }, { name: 'Zed Small', kind: 'person', percent: 3, roles: [] }],
+    officers: [{ name: 'Layla Hassan', kind: 'person', role: 'Director', nationality: 'UAE' }, { name: 'Ahmed Khan', kind: 'person', role: 'Manager' }, { name: 'Omar Clerk', kind: 'person', role: 'Secretary' }],
+  });
+  const passport = validateExtraction('passport.pdf', {
+    documentType: 'passport', fields: { fullName: { value: 'KHAN AHMED', confidence: 0.95 }, dateOfBirth: { value: '1980-02-03', confidence: 0.99 }, passportNumber: { value: 'AB1234567', confidence: 0.99 }, nationality: { value: 'Pakistan', confidence: 0.99 } },
+  });
+  const merged = mergeDocuments([licence, passport]);
+  const r = suggestFromExtraction(DEMO_COMPANY as any, merged, [licence, passport]);
+  const byName = (n: string) => r.parties.find((p) => p.name === n)!;
+  assert.equal(r.parties.length, 4, `owners, one director and one holder, each once: ${r.parties.map((p) => p.name).join(', ')}`);
+  assert.equal(byName('Ahmed Khan').role, 'ubo', 'a person holding 25% or more is a beneficial owner');
+  assert.equal(byName('Ahmed Khan').percent, 57);
+  assert.equal(byName('Ahmed Khan').dateOfBirth, '1980-02-03', 'the passport of the same person (names in another order) adds the birth date');
+  assert.equal(byName('Ahmed Khan').idNumber, 'AB1234567');
+  assert.equal(byName('Holdco Ltd').role, 'shareholder', 'a company owner is a shareholder, not a beneficial owner');
+  assert.equal(byName('Zed Small').role, 'shareholder');
+  assert.equal(byName('Layla Hassan').role, 'director');
+  assert.deepEqual(r.otherNames, [{ name: 'Omar Clerk', role: 'Secretary' }], 'a role the form has no place for is listed, not dropped');
+  const ind = suggestFromExtraction(DEMO_INDIVIDUAL as any, merged, [licence, passport]);
+  assert.deepEqual(ind.parties, [], 'an individual form has no related parties');
+});

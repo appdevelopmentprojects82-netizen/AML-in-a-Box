@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, countryName, fmt, label } from '../api';
@@ -18,7 +18,9 @@ export function Db360Page() {
   const [profile, setProfile] = useState<any>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const head = <div className="head"><div><h1>360 Database</h1><div className="muted">Search a customer by name, passport number, national ID (without dashes), phone number, e-mail address or customer number.</div></div></div>;
+  const [list, setList] = useState<{ total: number; items: any[] } | null>(null);
+  useEffect(() => { if (enabled && !profile) api('GET', '/firm/db360/customers').then(setList).catch(setError); }, [enabled, profile]);
+  const head = <div className="head"><div><h1>360 Customer View</h1><div className="muted">Every onboarded customer, A to Z. Search by name, passport number, national ID (without dashes), phone number, e-mail address or customer number, or click a name to see everything held about the customer and their documents.</div></div></div>;
   if (!enabled) return <>{head}<div className="notice info">This module is not enabled for your firm.</div></>;
 
   const search = async (e: FormEvent) => {
@@ -101,23 +103,24 @@ export function Db360Page() {
         <button className="primary" disabled={busy}>{busy ? 'Searching…' : 'Search'}</button>
       </form>
       <ErrorNote error={error} />
-      {res && (
+      {res && <div className="row" style={{ marginBottom: 10 }}><button onClick={() => { setRes(null); setQ(''); }}>← All customers</button></div>}
+      {(res ?? list) && (
         <div className="card">
-          <h2>{res.total} result{res.total === 1 ? '' : 's'}</h2>
+          <h2>{res ? `${res.total} result${res.total === 1 ? '' : 's'}` : `All onboarded customers (${list!.total}), A to Z`}</h2>
           <table>
-            <thead><tr><th>Customer</th><th>Passport / National ID</th><th>Phone · E-mail</th><th>Risk</th><th>Screening</th><th>Matched on</th></tr></thead>
+            <thead><tr><th>Customer</th><th>Passport / National ID</th><th>Phone · E-mail</th><th>Risk</th><th>Screening</th>{res && <th>Matched on</th>}</tr></thead>
             <tbody>
-              {res.items.map((c: any) => (
+              {(res ?? list)!.items.map((c: any) => (
                 <tr key={c.customerId} className="click" onClick={() => open(c.customerId)}>
-                  <td><b>{c.name}</b><div className="muted small">{c.customerNumber} · {label(c.customerType)} · {label(c.status)}</div></td>
+                  <td><button className="link" style={{ fontWeight: 600, textAlign: 'left' }} onClick={(e) => { e.stopPropagation(); open(c.customerId); }}>{c.name}</button><div className="muted small">{c.customerNumber} · {label(c.customerType)} · {label(c.status)}</div></td>
                   <td className="small">{c.passportNumber ?? '—'}<br />{c.nationalId ?? '—'}</td>
                   <td className="small">{c.phone ?? '—'}<br />{c.email ?? '—'}</td>
                   <td>{c.risk ? <RatingBadge r={c.risk === 'INCOMPLETE' ? null : c.risk} /> : <span className="muted">—</span>}</td>
                   <td className="small">{c.screening ? SCREEN_TEXT[c.screening] ?? c.screening : '—'}</td>
-                  <td>{c.matchedOn.map((m: string) => <span className="chip hit" key={m}>{MATCH_TEXT[m]}</span>)}</td>
+                  {res && <td>{c.matchedOn.map((m: string) => <span className="chip hit" key={m}>{MATCH_TEXT[m]}</span>)}</td>}
                 </tr>
               ))}
-              {res.items.length === 0 && <tr><td colSpan={6} className="muted">No customer matches. Only cases you are allowed to see are searched.</td></tr>}
+              {(res ?? list)!.items.length === 0 && <tr><td colSpan={res ? 6 : 5} className="muted">{res ? 'No customer matches. Only cases you are allowed to see are searched.' : 'No customer has been onboarded yet. Approved cases appear here.'}</td></tr>}
             </tbody>
           </table>
         </div>

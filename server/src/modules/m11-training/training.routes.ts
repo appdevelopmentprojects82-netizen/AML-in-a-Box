@@ -72,7 +72,7 @@ export function trainingRoutes(deps: Deps): Router {
   const { db } = deps;
   const r = Router();
   r.use(requireRole('FIRM_ADMIN', 'COMPLIANCE_OFFICER', 'BUSINESS_HEAD', 'CDD_MAKER', 'CDD_CHECKER', 'READ_ONLY_AUDITOR'));
-  const writers = requireRole('FIRM_ADMIN', 'COMPLIANCE_OFFICER', 'BUSINESS_HEAD');
+  const writers = requireRole('FIRM_ADMIN', 'COMPLIANCE_OFFICER', 'BUSINESS_HEAD', 'CDD_MAKER', 'CDD_CHECKER');
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_UPLOAD, files: 1, fields: 3 } });
   const single = (req: Request, res: Response, next: NextFunction) => upload.single('file')(req, res, (err: unknown) => {
     if (err instanceof multer.MulterError) return next(err.code === 'LIMIT_FILE_SIZE' ? new HttpError(413, 'FILE_TOO_LARGE', 'The file may be at most 5 MB') : bad('Upload could not be processed'));
@@ -101,7 +101,7 @@ export function trainingRoutes(deps: Deps): Router {
 
   r.get('/', (req, res) => {
     const items = list(tenantOf(res), String(req.query.q ?? '').slice(0, 100), String(req.query.from ?? ''), String(req.query.to ?? ''));
-    res.json({ total: items.length, items: items.slice(0, 1000), canWrite: currentUser(res).roles.some((x) => ['FIRM_ADMIN', 'COMPLIANCE_OFFICER', 'BUSINESS_HEAD'].includes(x)) });
+    res.json({ total: items.length, items: items.slice(0, 1000), canWrite: currentUser(res).roles.some((x) => ['FIRM_ADMIN', 'COMPLIANCE_OFFICER', 'BUSINESS_HEAD', 'CDD_MAKER', 'CDD_CHECKER'].includes(x)) });
   });
 
   r.post('/', writers, (req, res) => {

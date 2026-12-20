@@ -18,6 +18,7 @@ export function TrainingPage() {
   const [form, setForm] = useState(EMPTY);
   const [error, setError] = useState<unknown>(null);
   const [msg, setMsg] = useState('');
+  const [panel, setPanel] = useState<'' | 'add' | 'upload'>('');
   const [result, setResult] = useState<{ imported: number; duplicates: number; errors: { row: number; message: string }[] } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const load = useCallback(() => {
@@ -26,19 +27,19 @@ export function TrainingPage() {
   }, [enabled, q, from, to]);
   useEffect(() => { const t = setTimeout(load, 150); return () => clearTimeout(t); }, [load]);
 
-  const head = <div className="head"><div><h1>Training Records</h1><div className="muted">The firm's record of staff training. Add a record, or download the Excel template, fill it in and upload it. Records are grouped by the year the training was completed, and are kept: they cannot be changed or deleted.</div></div></div>;
+  const head = <div className="head"><div><h1>Training Records</h1><div className="muted">The firm's record of staff training. Add a record with the + button, or upload a filled Excel template. Records are grouped by the year the training was completed, and are kept: they cannot be changed or deleted.</div></div></div>;
   if (!enabled) return <>{head}<div className="notice info">This module is not enabled for your firm.</div></>;
 
   const add = async (e: FormEvent) => {
     e.preventDefault(); setError(null); setMsg(''); setResult(null);
-    try { await api('POST', '/firm/training', form); setForm(EMPTY); setMsg('Training record added.'); load(); } catch (err) { setError(err); }
+    try { await api('POST', '/firm/training', form); setForm(EMPTY); setMsg('Training record added.'); setPanel(''); load(); } catch (err) { setError(err); }
   };
   const upload = async () => {
     const file = fileRef.current?.files?.[0];
     if (!file) { setError(new Error('Choose the filled Excel file first')); return; }
     setError(null); setMsg(''); setResult(null);
     const body = new FormData(); body.set('file', file);
-    try { const r = await api('POST', '/firm/training/upload', body); setResult(r); if (fileRef.current) fileRef.current.value = ''; load(); } catch (err) { setError(err); }
+    try { const r = await api('POST', '/firm/training/upload', body); setResult(r); if (fileRef.current) fileRef.current.value = ''; if (!r.errors?.length) setPanel(''); setMsg(`${r.imported} record(s) added from the Excel file.`); load(); } catch (err) { setError(err); }
   };
   const params = `q=${encodeURIComponent(q)}&from=${from}&to=${to}`;
   const byYear = new Map<string, any[]>();
@@ -50,36 +51,36 @@ export function TrainingPage() {
       {head}
       <ErrorNote error={error} />
       {msg && <div className="notice ok">{msg}</div>}
-      {d?.canWrite && (
-        <div className="cols">
-          <form className="card" onSubmit={add}>
-            <h2>Add a training record</h2>
-            <div className="grid2">
-              <label className="f">Staff number <span className="req">*</span><input type="text" value={form.staffNo} maxLength={40} required onChange={(e) => setForm({ ...form, staffNo: e.target.value })} /></label>
-              <label className="f">Staff name <span className="req">*</span><input type="text" value={form.staffName} maxLength={120} required onChange={(e) => setForm({ ...form, staffName: e.target.value })} /></label>
-              <label className="f">Training name <span className="req">*</span><input type="text" value={form.trainingName} maxLength={200} required onChange={(e) => setForm({ ...form, trainingName: e.target.value })} /></label>
-              <label className="f">Delivery channel <span className="req">*</span>
-                <select value={form.deliveryChannel} required onChange={(e) => setForm({ ...form, deliveryChannel: e.target.value })}>
-                  <option value="">Select…</option><option value="FACE_TO_FACE">Face to face</option><option value="ONLINE">Online</option>
-                </select>
-              </label>
-              <div><div style={{ fontWeight: 600, fontSize: 13 }}>Due date</div><DateInput value={form.dueDate} set={(v) => setForm({ ...form, dueDate: v })} noFuture={false} /></div>
-              <div><div style={{ fontWeight: 600, fontSize: 13 }}>Date completed <span className="req">*</span></div><DateInput value={form.completedDate} set={(v) => setForm({ ...form, completedDate: v })} noFuture={false} /></div>
-            </div>
-            <div className="row" style={{ marginTop: 12 }}><button className="primary" disabled={!form.completedDate || !form.deliveryChannel}>Add record</button></div>
-          </form>
-          <div className="card">
-            <h2>Upload from Excel</h2>
-            <p className="muted small">Columns: staff number, staff name, training name, delivery channel (face to face or online), due date and date completed (dd-mmm-yyyy). Uploaded records appear below. Rows already held are skipped, and rows with a problem are listed so you can correct them.</p>
-            <div className="row"><button onClick={() => download('GET', '/firm/training/template.xlsx', undefined, 'Training_Records_Template.xlsx').catch(setError)}>Download the template</button></div>
-            <div className="row" style={{ marginTop: 10 }}><input ref={fileRef} type="file" accept=".xlsx" /><button className="primary" onClick={upload}>Upload</button></div>
-            {result && (
-              <div className={`notice ${result.errors.length ? 'warn' : 'ok'}`} style={{ marginTop: 10 }}>
-                {result.imported} record(s) added, {result.duplicates} already held (skipped), {result.errors.length} with a problem.
-                {result.errors.length > 0 && <ul>{result.errors.slice(0, 30).map((e) => <li key={e.row}>Row {e.row}: {e.message}</li>)}</ul>}
-              </div>
-            )}
+      {d?.canWrite && panel === 'add' && (
+        <form className="card" onSubmit={add}>
+          <div className="spread"><h2 style={{ margin: 0 }}>Add a training record</h2><button type="button" className="sm" onClick={() => setPanel('')}>Close</button></div>
+          <div className="grid3" style={{ marginTop: 12 }}>
+            <label className="f">Staff number <span className="req">*</span><input type="text" value={form.staffNo} maxLength={40} required onChange={(e) => setForm({ ...form, staffNo: e.target.value })} /></label>
+            <label className="f">Staff name <span className="req">*</span><input type="text" value={form.staffName} maxLength={120} required onChange={(e) => setForm({ ...form, staffName: e.target.value })} /></label>
+            <label className="f">Training name <span className="req">*</span><input type="text" value={form.trainingName} maxLength={200} required onChange={(e) => setForm({ ...form, trainingName: e.target.value })} /></label>
+            <label className="f">Delivery channel <span className="req">*</span>
+              <select value={form.deliveryChannel} required onChange={(e) => setForm({ ...form, deliveryChannel: e.target.value })}>
+                <option value="">Select…</option><option value="FACE_TO_FACE">Face to face</option><option value="ONLINE">Online</option>
+              </select>
+            </label>
+            <div><div style={{ fontWeight: 600, fontSize: 13 }}>Due date</div><DateInput value={form.dueDate} set={(v) => setForm({ ...form, dueDate: v })} noFuture={false} /></div>
+            <div><div style={{ fontWeight: 600, fontSize: 13 }}>Date completed <span className="req">*</span></div><DateInput value={form.completedDate} set={(v) => setForm({ ...form, completedDate: v })} noFuture={false} /></div>
           </div>
+          <div className="row" style={{ marginTop: 14 }}><button className="primary" disabled={!form.completedDate || !form.deliveryChannel}>Add record</button></div>
+        </form>
+      )}
+      {d?.canWrite && panel === 'upload' && (
+        <div className="card">
+          <div className="spread"><h2 style={{ margin: 0 }}>Upload training records from Excel</h2><button type="button" className="sm" onClick={() => setPanel('')}>Close</button></div>
+          <p className="muted small">Columns: staff number, staff name, training name, delivery channel (face to face or online), due date and date completed (dd-mmm-yyyy). Download the template, fill it in and upload it. Uploaded records are added to the page below. Rows already held are skipped, and rows with a problem are listed so you can correct them.</p>
+          <div className="row"><button onClick={() => download('GET', '/firm/training/template.xlsx', undefined, 'Training_Records_Template.xlsx').catch(setError)}>Download the template</button></div>
+          <div className="row" style={{ marginTop: 10 }}><input ref={fileRef} type="file" accept=".xlsx" /><button className="primary" onClick={upload}>Upload the file</button></div>
+          {result && (
+            <div className={`notice ${result.errors.length ? 'warn' : 'ok'}`} style={{ marginTop: 10 }}>
+              {result.imported} record(s) added, {result.duplicates} already held (skipped), {result.errors.length} with a problem.
+              {result.errors.length > 0 && <ul>{result.errors.slice(0, 30).map((e) => <li key={e.row}>Row {e.row}: {e.message}</li>)}</ul>}
+            </div>
+          )}
         </div>
       )}
       <div className="card">
@@ -89,7 +90,12 @@ export function TrainingPage() {
             <div className="row small" style={{ alignItems: 'flex-end' }}>Completed from <DateInput value={from} set={setFrom} noFuture={false} /></div>
             <div className="row small" style={{ alignItems: 'flex-end' }}>To <DateInput value={to} set={setTo} noFuture={false} /></div>
           </div>
-          <div className="row"><span className="muted small">{d?.total ?? 0} record(s)</span><button onClick={() => download('GET', `/firm/training/export.xlsx?${params}`, undefined, 'Training_Records.xlsx').catch(setError)}>Export to Excel</button></div>
+          <div className="row">
+            <span className="muted small">{d?.total ?? 0} record(s)</span>
+            {d?.canWrite && <button className="primary" onClick={() => { setPanel(panel === 'add' ? '' : 'add'); setResult(null); }} aria-label="Add a training record" title="Add a training record"><b style={{ fontSize: 18, lineHeight: 1, marginRight: 6 }}>+</b>Add record</button>}
+            {d?.canWrite && <button onClick={() => { setPanel(panel === 'upload' ? '' : 'upload'); setResult(null); }}>Upload Excel</button>}
+            <button onClick={() => download('GET', `/firm/training/export.xlsx?${params}`, undefined, 'Training_Records.xlsx').catch(setError)}>Export to Excel</button>
+          </div>
         </div>
         {d && d.items.length === 0 && <div className="muted">No training records.</div>}
         {years.map(([year, rows], i) => (
