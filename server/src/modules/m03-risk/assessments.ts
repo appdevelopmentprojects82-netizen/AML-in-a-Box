@@ -46,7 +46,7 @@ export function runAssessment(db: Db, orgId: string, customerId: string, trigger
   inputs.screening = { available: screening.available, trueMatch: screening.trueMatch };
   const rules = rulesFor(db, orgId);
   const present: Record<string, boolean> = { ...Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.present])), PARTIES: cdd.partyRolesPresent.PARTY_NATIONALITY && cdd.partyRolesPresent.PARTY_RESIDENCE, ...cdd.partyRolesPresent };
-  const result: Assessment = assess(inputs, { sanctioned: rules.sanctioned, highRisk: rules.highRisk, countryRatings: rules.countryRatings, countryScores: rules.countryScores, currencyRules: rules.currencyRules, sanctionedBanks: rules.sanctionedBanks }, countryName, present);
+  const result: Assessment = assess(inputs, { sanctioned: rules.sanctioned, highRisk: rules.highRisk, countryRatings: rules.countryRatings, countryScores: rules.countryScores, countryScoreScale: rules.countryScoreScale, currencyRules: rules.currencyRules, sanctionedBanks: rules.sanctionedBanks }, countryName, present);
   // A revision that is being submitted is still a draft row at this moment; for the record it is "awaiting approval".
   const revisionState = trigger === 'AUTO_ON_SUBMISSION' ? 'PENDING' : cdd.revision.state;
   // A draft rating is a preview for the maker; it is labelled as such and replaced by the rating made on submission.

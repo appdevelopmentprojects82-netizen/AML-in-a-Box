@@ -67,6 +67,34 @@ export function parseCountryRiskCsv(text: string): { rows: CountryRow[]; asOf: s
   return { rows: [...rows.values()], asOf, skipped };
 }
 
+/**
+ * complead.ai publishes a free "AML Country Risk Index": every country with a score of 0 to 100 (a blend of the Basel AML Index, sanctions
+ * intensity and FATF status) in bands Low 0-34, Medium 35-54, High 55-74, Critical 75-100. The page lists the countries in its HTML, so the
+ * list is read from there. This application has three levels, so Critical is treated as High. The scores are complead's, not Basel's.
+ */
+export const COMPLEAD_URL = 'https://complead.ai/free-tools/aml-country-risk-index';
+export const COMPLEAD_SOURCE = 'complead AML Country Risk Index (complead.ai), score 0 to 100; Critical counts as High';
+export const ratingFromCompleadScore = (score: number): 'LOW' | 'MEDIUM' | 'HIGH' => (score <= 34 ? 'LOW' : score <= 54 ? 'MEDIUM' : 'HIGH');
+const COMPLEAD_ALIASES: Record<string, string> = { 'congo (drc)': 'CD', 'dr congo': 'CD', 'democratic republic of the congo': 'CD', 'republic of the congo': 'CG', 'congo': 'CG', palestine: 'PS', 'timor-leste': 'TL', 'east timor': 'TL',
+  eswatini: 'SZ', swaziland: 'SZ', 'cabo verde': 'CV', kosovo: 'XK', 'north macedonia': 'MK', 'the gambia': 'GM', gambia: 'GM', 'the bahamas': 'BS', bahamas: 'BS', micronesia: 'FM', myanmar: 'MM', 'bosnia and herzegovina': 'BA', "côte d'ivoire": 'CI', türkiye: 'TR', 'hong kong': 'HK', 'trinidad and tobago': 'TT', 'czech republic': 'CZ', 'saint kitts and nevis': 'KN', 'antigua and barbuda': 'AG',
+  'são tomé and príncipe': 'ST', 'são tome and príncipe': 'ST', 'saint lucia': 'LC', 'saint vincent and the grenadines': 'VC', 'united states minor outlying islands': 'UM', 'united states': 'US', 'united kingdom': 'GB' };
+const decodeEntities = (t: string) => t.replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d))).replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+export function parseCompleadHtml(html: string): { rows: CountryRow[]; skipped: string[] } {
+  const rows = new Map<string, CountryRow>();
+  const skipped: string[] = [];
+  const re = /<button[^>]*data-name="([^"]+)"[^>]*>[\s\S]*?<span class="s">(\d{1,3})<\/span>/g;
+  for (let m = re.exec(html); m; m = re.exec(html)) {
+    const name = decodeEntities(m[1]).trim();
+    const score = Number(m[2]);
+    const k = name.toLowerCase();
+    const code = COMPLEAD_ALIASES[k] ?? ALIASES[k] ?? BY_NAME.get(k);
+    if (!code || !KNOWN.has(code)) { skipped.push(name); continue; }
+    if (score > 100) { skipped.push(name); continue; }
+    rows.set(code, { code, rating: ratingFromCompleadScore(score), score });
+  }
+  return { rows: [...rows.values()], skipped };
+}
+
 function writeTable(db: Db, rows: CountryRow[], source: string, asOf: string | null) {
   run(db, 'DELETE FROM m03_country_risk');
   const t = now();
@@ -91,6 +119,10 @@ export function ensureCountryRisk(db: Db): void {
 export function importCountryRisk(db: Db, csv: string, source: string, origin: 'FEED' | 'UPLOAD', actor: AuthUser | null): { entries: number; changed: boolean; skipped: string[] } {
   const parsed = parseCountryRiskCsv(csv);
   if (parsed.rows.some((r) => r.score !== undefined) && /^(uploaded|configured)/i.test(source)) source = BASEL_SOURCE;
+  return applyCountryRows(db, parsed, source, origin, actor);
+}
+
+function applyCountryRows(db: Db, parsed: { rows: CountryRow[]; asOf?: string | null; skipped: string[] }, source: string, origin: 'FEED' | 'UPLOAD', actor: AuthUser | null): { entries: number; changed: boolean; skipped: string[] } {
   if (parsed.rows.length < 50) throw bad(`Only ${parsed.rows.length} countries could be read. A country-risk file should rate at least 50; nothing was changed.`);
   const checksum = crypto.createHash('sha256').update(JSON.stringify(parsed.rows.sort((a, b) => a.code.localeCompare(b.code)))).digest('hex');
   const prev = one(db, "SELECT message FROM m03_country_risk_log WHERE outcome <> 'FAILED' AND origin <> 'BUILT_IN' ORDER BY at DESC, rowid DESC LIMIT 1");
@@ -98,7 +130,7 @@ export function importCountryRisk(db: Db, csv: string, source: string, origin: '
   if (same) { tx(db, () => log(db, source, origin, 'UNCHANGED', parsed.rows.length, `No change (${checksum.slice(0, 16)})`, actor)); return { entries: parsed.rows.length, changed: false, skipped: parsed.skipped }; }
   tx(db, () => {
     ensureCountryRisk(db);
-    writeTable(db, parsed.rows, source, parsed.asOf);
+    writeTable(db, parsed.rows, source, parsed.asOf ?? null);
     log(db, source, origin, 'CHANGED', parsed.rows.length, `${parsed.rows.length} countries rated (${checksum.slice(0, 16)})${parsed.skipped.length ? `; ${parsed.skipped.length} line(s) not understood` : ''}`, actor);
     audit(db, { orgId: null, actor, category: 'CONFIG', action: 'COUNTRY_RISK_UPDATED', objectType: 'COUNTRY_RISK', objectId: 'GLOBAL', details: { source, origin, entries: parsed.rows.length } });
   });
@@ -128,18 +160,33 @@ export function countryRatingsMap(db: Db): Record<string, 'LOW' | 'MEDIUM' | 'HI
   return Object.fromEntries(all(db, 'SELECT country_code, rating FROM m03_country_risk').map((r) => [r.country_code, r.rating]));
 }
 
-/** Daily: read the configured feed. Without a feed address nothing is fetched and the log says so. */
+/** What the score in the table means, so an assessment never calls a complead score a Basel score. */
+export function scoreScale(db: Db): { label: string; max: number } {
+  const src = one(db, 'SELECT source FROM m03_country_risk LIMIT 1')?.source ?? '';
+  return /complead/i.test(src) ? { label: 'complead AML Country Risk Index score', max: 100 } : { label: 'Basel AML Index score', max: 10 };
+}
+
+/**
+ * Every 24 hours: read the country ratings. COUNTRY_RISK_FEED_URL, when set, is a CSV feed of the firm's own; otherwise the complead.ai
+ * free AML Country Risk Index page is read. A failed read keeps the ratings already held and is written to the log.
+ */
 export async function refreshCountryRiskFeed(db: Db, fetcher: Fetcher = defaultFetch): Promise<{ outcome: string; message: string }> {
   ensureCountryRisk(db);
-  const url = process.env.COUNTRY_RISK_FEED_URL?.trim();
-  const name = process.env.COUNTRY_RISK_FEED_NAME?.trim() || 'Configured country-risk feed';
-  if (!url) { tx(db, () => log(db, name, 'FEED', 'FAILED', 0, 'NOT CONFIGURED: set COUNTRY_RISK_FEED_URL to a CSV of country risk ratings (Basel AML Index scores or ratings)', null)); return { outcome: 'FAILED', message: 'No feed address is configured' }; }
+  const custom = process.env.COUNTRY_RISK_FEED_URL?.trim();
+  const url = custom || COMPLEAD_URL;
+  const name = custom ? (process.env.COUNTRY_RISK_FEED_NAME?.trim() || 'Configured country-risk feed') : COMPLEAD_SOURCE;
   try {
     if (!/^https:\/\//i.test(url)) throw new Error('The feed address must start with https://');
     const { status, body } = await fetcher(url);
     if (status !== 200) throw new Error(`The feed answered HTTP ${status}`);
-    const r = importCountryRisk(db, body.toString('utf8'), name, 'FEED', null);
-    return { outcome: r.changed ? 'CHANGED' : 'UNCHANGED', message: `${r.entries} countries` };
+    const text = body.toString('utf8');
+    let r;
+    if (!custom || text.includes('data-name="')) {
+      const parsed = parseCompleadHtml(text);
+      if (parsed.rows.length < 100) throw new Error(`Only ${parsed.rows.length} countries could be read from the page, so nothing was changed (the page layout may have changed)`);
+      r = applyCountryRows(db, { ...parsed, asOf: now().slice(0, 10) }, name === COMPLEAD_SOURCE || !custom ? COMPLEAD_SOURCE : name, 'FEED', null);
+    } else r = importCountryRisk(db, text, name, 'FEED', null);
+    return { outcome: r.changed ? 'CHANGED' : 'UNCHANGED', message: `${r.entries} countries${r.skipped.length ? `; ${r.skipped.length} not recognised` : ''}` };
   } catch (e: any) {
     const message = String(e?.message ?? e).slice(0, 300);
     tx(db, () => log(db, name, 'FEED', 'FAILED', 0, message, null));

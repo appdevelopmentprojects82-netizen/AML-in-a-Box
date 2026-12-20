@@ -5,6 +5,10 @@ import { auditDto } from './audit.ts';
 import { requireRole } from './auth.ts';
 import { currentUser, int, tenantOf } from './http.ts';
 import type { Deps } from './http.ts';
+import { TAT_HOURS, evaluateTat, holidayDates } from './tat.ts';
+import type { TatKind } from './tat.ts';
+import { audit } from './audit.ts';
+import { bad, notFound } from './http.ts';
 import { createOrgUser, listOrgUsers, resetOrgUserPassword, updateOrgUser, userAllowance } from './users.routes.ts';
 
 /** Recorded in the system log but hidden from the firm's audit page. */
@@ -36,6 +40,42 @@ export function firmPlatformRoutes(deps: Deps): Router {
   });
   r.post('/admin/users/:userId/reset-password', admin, (req, res) => {
     res.json(resetOrgUserPassword(db, currentUser(res), tenantOf(res), String(req.params.userId)));
+  });
+
+  // -- public holidays of the head-office country (kept by the firm administrator; read by everyone in the firm)
+  r.get('/holidays', (_req, res) => {
+    res.json(all(db, 'SELECT id, holiday_date, name FROM firm_holidays WHERE org_id = ? ORDER BY holiday_date', tenantOf(res)).map((h) => ({ id: h.id, date: h.holiday_date, name: h.name })));
+  });
+  r.post('/holidays', admin, (req, res) => {
+    const date = String(req.body?.date ?? ''); const name = String(req.body?.name ?? '').trim().slice(0, 100);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) throw bad('Enter a real date');
+    if (!name) throw bad('Enter the name of the holiday');
+    const orgId = tenantOf(res); const user = currentUser(res);
+    if (all(db, 'SELECT 1 AS x FROM firm_holidays WHERE org_id = ? AND holiday_date = ?', orgId, date).length) throw bad('That date is already listed');
+    const id = newId();
+    run(db, 'INSERT INTO firm_holidays (id, org_id, holiday_date, name, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)', id, orgId, date, name, user.id, now());
+    audit(db, { orgId, actor: user, category: 'CONFIG', action: 'HOLIDAY_ADDED', objectType: 'HOLIDAY', objectId: id, details: { date, name } });
+    res.status(201).json({ id, date, name });
+  });
+  r.delete('/holidays/:id', admin, (req, res) => {
+    const orgId = tenantOf(res); const user = currentUser(res);
+    const h = all(db, 'SELECT * FROM firm_holidays WHERE id = ? AND org_id = ?', String(req.params.id), orgId)[0];
+    if (!h) throw notFound();
+    run(db, 'DELETE FROM firm_holidays WHERE id = ?', h.id);
+    audit(db, { orgId, actor: user, category: 'CONFIG', action: 'HOLIDAY_REMOVED', objectType: 'HOLIDAY', objectId: h.id, details: { date: h.holiday_date, name: h.name } });
+    res.status(204).end();
+  });
+
+  // -- turnaround time (aging) of queue items: 24 h = 1 working day; weekends and the listed holidays are not counted
+  r.post('/tat', (req, res) => {
+    const items = Array.isArray(req.body?.items) ? req.body.items.slice(0, 500) : [];
+    const holidays = holidayDates(db, tenantOf(res));
+    const out: Record<string, unknown> = {};
+    for (const i of items) {
+      if (typeof i?.key !== 'string' || typeof i?.at !== 'string' || !(i.kind in TAT_HOURS)) continue;
+      out[i.key] = evaluateTat(i.kind as TatKind, i.at, holidays);
+    }
+    res.json({ tatHours: TAT_HOURS, holidaysListed: holidays.size, items: out });
   });
 
   // -- in-app notifications

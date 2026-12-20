@@ -19,7 +19,7 @@ const P: Record<string, ReactNode> = {
 };
 export const ICON_FOR: Record<string, string> = {
   QUEUE: 'queue', M01: 'onboarding', M02: 'screening', M06: 'alerts', M04: 'watchlist', M03: 'risk', M15: 'database', M07: 'goaml', M16: 'reader', M09: 'policies', M11: 'training', M13: 'reports',
-  'master-orgs': 'database', 'master-lists': 'screening', 'master-country': 'risk', 'master-audit': 'reports', 'firm-users': 'users', 'firm-audit': 'reports',
+  'master-orgs': 'database', 'master-lists': 'screening', 'master-country': 'risk', 'master-audit': 'reports', 'firm-users': 'users', 'firm-audit': 'reports', 'firm-holidays': 'policies',
 };
 export function Icon({ name, size = 26 }: { name: string; size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{P[name] ?? P.database}</svg>;

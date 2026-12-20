@@ -10,8 +10,10 @@ export const RESCREEN_EVERY_MS = 24 * 60 * 60 * 1000; // customer names: once a 
 const TICK_MS = 5 * 60 * 1000;
 
 function due(db: Db, job: string, everyMs: number): boolean {
-  const s = one(db, 'SELECT last_started_at FROM m02_job_state WHERE job = ?', job);
-  return !s?.last_started_at || Date.now() - Date.parse(s.last_started_at) >= everyMs;
+  const s = one(db, 'SELECT last_started_at, last_outcome FROM m02_job_state WHERE job = ?', job);
+  // A run that failed is tried again within the hour instead of waiting for the next day.
+  const wait = s?.last_outcome === 'FAILED' ? Math.min(everyMs, REFRESH_EVERY_MS) : everyMs;
+  return !s?.last_started_at || Date.now() - Date.parse(s.last_started_at) >= wait;
 }
 /** The overnight screening runs once a night, after 02:00 UAE time (22:00 UTC). If the application was off, it catches up on the next pass. */
 export const OVERNIGHT_UTC_HOUR = 22;

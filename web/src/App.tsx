@@ -11,7 +11,7 @@ import { AlertPage, AlertsPage } from './pages/Alerts';
 import { GoamlEditor, GoamlPage } from './pages/Goaml';
 import { TrainingPage } from './pages/Training';
 import { CddDetail } from './pages/CddDetail';
-import { FirmAudit, FirmUsers } from './pages/FirmAdmin';
+import { FirmAudit, FirmHolidays, FirmUsers } from './pages/FirmAdmin';
 import { ReportsPage } from './pages/Reports';
 import { AssessmentPage, RiskPage } from './pages/Risk';
 import { MasterSanctionsPage, SanctionsPage, ScreeningPage } from './pages/Sanctions';
@@ -302,6 +302,7 @@ export function App() {
               <Route path="/policies" element={<PoliciesPage />} />
               <Route path="/watchlist" element={<WatchlistPage />} />
               <Route path="/firm/users" element={<FirmUsers />} />
+              <Route path="/firm/holidays" element={<FirmHolidays />} />
               <Route path="/firm/audit" element={<FirmAudit />} />
             </>
           )}

@@ -53,13 +53,13 @@ export function Home() {
 
   const customers: Tile[] = [
     ...(decider ? [{ id: 'QUEUE', title: 'My Queue', text: 'Everything waiting for you: onboarding cases, watchlist entries, alerts and goAML reports.', to: '/queue', status: queue === null ? undefined : waiting ? `${waiting} waiting` : 'Nothing waiting', tone: waiting ? 'accent' : undefined } as Tile] : []),
-    live('M06', 'Alerts & Investigations', 'Potential matches from the overnight screening, investigated and closed with a checker\'s approval.', '/alerts', ALL_FIRM, { iconTone: 'warn', status: openAlerts === null ? undefined : openAlerts ? `${alerts!.OPEN} open · ${alerts!.PENDING_APPROVAL} awaiting approval` : 'No open alerts', tone: openAlerts ? 'warn' : undefined }),
     live('M01', 'Onboarding', 'Customer due diligence, documents, screening and risk assessment, then maker-checker approval.', '/cdd-dashboard', ALL_FIRM),
-    live('M16', 'Document Reader', 'Turn a passport, Emirates ID or trade licence into editable fields.', '/doc-reader', ALL_FIRM),
-    live('M02', 'Quick Screen', 'Check any name against UN, UAE, OFAC, EU and UK lists and public adverse media. Export a PDF report.', '/screening', ALL_FIRM, { iconTone: 'ok' }),
-    live('M15', '360 Customer View', 'Every onboarded customer, A to Z. Find one by name, passport, national ID, phone or e-mail.', '/db360', ALL_FIRM),
-    live('M03', 'Risk Assessment', 'Low, medium, high or restricted, with the reason behind every rating.', '/risk', ALL_FIRM),
     live('M04', 'Internal Watchlist', 'The firm\'s own restricted and prohibited names, with the reason. Every screening searches it.', '/watchlist', ALL_FIRM),
+    live('M15', '360 Customer View', 'Every onboarded customer, A to Z. Find one by name, passport, national ID, phone or e-mail.', '/db360', ALL_FIRM),
+    live('M06', 'Alerts & Investigations', 'Potential matches from the overnight screening, investigated and closed with a checker\'s approval.', '/alerts', ALL_FIRM, { iconTone: 'warn', status: openAlerts === null ? undefined : openAlerts ? `${alerts!.OPEN} open · ${alerts!.PENDING_APPROVAL} awaiting approval` : 'No open alerts', tone: openAlerts ? 'warn' : undefined }),
+    live('M02', 'Quick Screen', 'Check any name against UN, UAE, OFAC, EU and UK lists and public adverse media. Export a PDF report.', '/screening', ALL_FIRM, { iconTone: 'ok' }),
+    live('M03', 'Risk Assessment', 'Low, medium, high or restricted, with the reason behind every rating.', '/risk', ALL_FIRM),
+    live('M16', 'Document Reader', 'Turn a passport, Emirates ID or trade licence into editable fields.', '/doc-reader', ALL_FIRM),
   ];
   const reporting: Tile[] = [
     live('M07', 'goAML Reporting', 'SAR, STR, CNMR, PNMR, DPMSR and REAR forms: prepared by a maker, approved by a checker, downloaded as Word or PDF.', '/goaml', ALL_FIRM, { iconTone: 'warn' }),
@@ -69,6 +69,7 @@ export function Home() {
   ];
   const admin: Tile[] = [];
   if (me.roles.includes('FIRM_ADMIN')) admin.push({ id: 'firm-users', title: 'Users and roles', text: 'Create users, assign roles and reset passwords.', to: '/firm/users' });
+  if (me.roles.includes('FIRM_ADMIN')) admin.push({ id: 'firm-holidays', title: 'Public holidays', text: 'Holidays of the head-office country, left out of the turnaround-time clock.', to: '/firm/holidays' });
   if (me.roles.some((r) => ['READ_ONLY_AUDITOR', 'COMPLIANCE_OFFICER'].includes(r))) admin.push({ id: 'firm-audit', title: 'Audit trail', text: 'A tamper-evident record of what happened and who did it.', to: '/firm/audit' });
   const dev: Tile[] = modules.filter((m) => m.status !== 'IMPLEMENTED').map((m) => ({ id: m.id, title: m.name, text: m.description, to: `/modules/${m.id}`, flag: 'Under development' }));
 

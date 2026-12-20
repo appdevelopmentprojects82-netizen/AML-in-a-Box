@@ -32,15 +32,15 @@ function LineTable({ rows, onOpen }: { rows: Line[]; onOpen?: (l: Line) => void 
         <tbody>
           {rows.map((l) => (
             <tr key={l.customerId}>
-              <td className="nowrap">{l.customerNumber}</td><td>{l.name || <span className="muted">—</span>}</td><td>{label(l.customerType)}</td>
+              <td className="nowrap">{l.customerNumber}</td><td className="nowrap">{l.name || <span className="muted">—</span>}</td><td>{label(l.customerType)}</td>
               <td><span className={`badge ${l.status}`}>{label(l.status)}</span></td>
               <td className="nowrap">{fmt(l.createdAt)}<div className="muted small">{l.createdBy}</div></td>
               <td className="nowrap">{fmt(l.firstSubmittedAt)}</td>
               <td className="nowrap">{fmt(l.approvedAt)}{l.approvedBy && <div className="muted small">{l.approvedBy}</div>}</td>
-              <td>{l.phone || '—'}</td><td style={{ wordBreak: 'break-word' }}>{l.email || '—'}</td>
+              <td className="nowrap">{l.phone || '—'}</td><td className="nowrap">{l.email || '—'}</td>
               <td>{l.screening}</td>
               <td><b>{l.risk}</b></td>
-              {onOpen && <td className="right"><button className="sm" onClick={() => onOpen(l)}>Detail report</button></td>}
+              {onOpen && <td className="right"><button className="sm" onClick={() => onOpen(l)}>Details</button></td>}
             </tr>
           ))}
           {rows.length === 0 && <tr><td colSpan={onOpen ? 12 : 11} className="muted">No customers found.</td></tr>}

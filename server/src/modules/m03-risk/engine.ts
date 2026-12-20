@@ -45,6 +45,8 @@ export interface RiskRules {
   countryRatings: Record<string, 'LOW' | 'MEDIUM' | 'HIGH'>;
   /** Basel AML Index score (0 to 10, 10 = highest risk) behind the rating, when the table holds one. */
   countryScores?: Record<string, number>;
+  /** What the score means (Basel 0-10 or complead 0-100). */
+  countryScoreScale?: { label: string; max: number };
   currencyRules: CurrencyRule[];
   sanctionedBanks: SanctionedBank[];
 }
@@ -96,7 +98,7 @@ export interface Assessment {
 }
 
 const isSanctioned = (c: string | null, r: RiskRules) => !!c && r.sanctioned.includes(c);
-const scoreNote = (c: string, r: RiskRules) => (r.countryScores?.[c] !== undefined ? ` (Basel AML Index score ${r.countryScores[c].toFixed(2)} of 10)` : '');
+const scoreNote = (c: string, r: RiskRules) => (r.countryScores?.[c] !== undefined ? ` (${r.countryScoreScale?.label ?? 'Basel AML Index score'} ${r.countryScores[c].toFixed(r.countryScoreScale?.max === 100 ? 0 : 2)} of ${r.countryScoreScale?.max ?? 10})` : '');
 export function countryRating(c: string, r: RiskRules): { rating: Rating; known: boolean } {
   if (r.highRisk.includes(c)) return { rating: 'HIGH', known: true };
   const x = r.countryRatings[c];

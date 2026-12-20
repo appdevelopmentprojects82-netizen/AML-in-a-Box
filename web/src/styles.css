@@ -366,3 +366,16 @@ details.collapse > summary { background: var(--graphite); } details.collapse > s
 @keyframes k-ping { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 .profile-menu { position: relative; }
+
+/* Disabled buttons stay readable: a pale button with dark text, never dark text on a dark button. */
+button:disabled, button:disabled:hover, button.primary:disabled, button.primary:disabled:hover, .btn:disabled {
+  opacity: 1; cursor: not-allowed; background: var(--surface-btn); color: #2E3138; box-shadow: var(--raise-sm); border-color: transparent;
+}
+.doclist { margin: 12px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.doclist li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; background: var(--field); border: 1px solid var(--field-line); border-radius: 10px; font-size: 13px; color: #000; }
+.doclist .doclist__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doclist .doclist__cat { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.tatbar { display: block; width: 110px; height: 8px; border-radius: 6px; background: #D5D9E1; overflow: hidden; }
+.tatbar > i { display: block; height: 100%; border-radius: 6px; }
+.tat--GREEN > i { background: #2E9E5B; } .tat--YELLOW > i { background: #E3B02A; } .tat--RED > i { background: #D14343; }
+.tatnote { font-size: 12px; margin-top: 4px; color: #2E3138; white-space: nowrap; }

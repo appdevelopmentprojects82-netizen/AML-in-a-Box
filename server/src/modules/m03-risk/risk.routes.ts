@@ -178,7 +178,7 @@ export function riskRoutes(deps: Deps): Router {
       parties, screening: { available: false, trueMatch: false }, adverseMediaTrue: false,
     };
     const rules = rulesFor(db, orgId);
-    const result = assess(inputs, { sanctioned: rules.sanctioned, highRisk: rules.highRisk, countryRatings: rules.countryRatings, countryScores: rules.countryScores, currencyRules: rules.currencyRules, sanctionedBanks: rules.sanctionedBanks }, countryName, {});
+    const result = assess(inputs, { sanctioned: rules.sanctioned, highRisk: rules.highRisk, countryRatings: rules.countryRatings, countryScores: rules.countryScores, countryScoreScale: rules.countryScoreScale, currencyRules: rules.currencyRules, sanctionedBanks: rules.sanctionedBanks }, countryName, {});
     // The audit log records that a check ran and its outcome, never the answers.
     audit(db, { orgId, actor: currentUser(res), category: 'CDD', action: 'RISK_QUICK_CHECK', objectType: 'RISK_QUICK_CHECK', objectId: 'session', details: { customerType, overall: result.overall, status: result.status } });
     res.json({ ...result, assumed, rulesVersion: rules.version, ranAt: nowIso() });

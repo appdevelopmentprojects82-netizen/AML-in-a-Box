@@ -370,6 +370,16 @@ export function CddDetail() {
                 <div className="muted small" style={{ margin: '4px 0 8px' }}>{meta.upload.extensions.join(', ')} up to {kb(meta.upload.maxBytes)}. Not scanned for malware in this prototype.</div>
                 <button className="primary block">Upload</button>
               </form>
+              <ul className="doclist" aria-label="Documents uploaded">
+                {d.documents.map((doc: any) => (
+                  <li key={doc.id}>
+                    <span className="doclist__name" title={doc.fileName}>{doc.fileName}</span>
+                    <span className="doclist__cat">{catLabel(doc.categoryId)}</span>
+                    {doc.available && <a href={`/api/v1${base}/documents/${doc.id}/content`} target="_blank" rel="noreferrer">{doc.inline ? 'View' : 'Download'}</a>}
+                  </li>
+                ))}
+                {d.documents.length === 0 && <li className="muted"><span>No documents uploaded yet.</span></li>}
+              </ul>
               {me.roles.includes('CDD_MAKER') && has('M16') && (
                 <div className="side-step">
                   <button className="primary block" onClick={autofill} disabled={busy === 'fill' || d.documents.length === 0} title="Reads the identity and company documents and fills the empty fields. Every value stays editable.">{busy === 'fill' ? 'Reading the documents…' : 'Fill from documents'}</button>

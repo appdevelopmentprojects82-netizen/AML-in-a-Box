@@ -194,3 +194,34 @@ test('Z03 Fill from documents (company): owners, directors, signatories and ID h
   const ind = suggestFromExtraction(DEMO_INDIVIDUAL as any, merged, [licence, passport]);
   assert.deepEqual(ind.parties, [], 'an individual form has no related parties');
 });
+
+test('Z04 Turnaround time: working days only (no Saturday, Sunday or listed holiday), green below half, yellow from half, red when overdue', async () => {
+  const { evaluateTat, workingHoursBetween } = await import('../src/platform/tat.ts');
+  const none = new Set<string>();
+  // Head-office time is UTC+4. Friday 2027-01-08 10:00 local = 06:00 UTC.
+  const fri10 = '2027-01-08T06:00:00Z';
+  assert.equal(workingHoursBetween(fri10, '2027-01-08T12:00:00Z', none), 6, 'Friday 10:00 to 16:00 local is 6 hours');
+  // Over the weekend only Friday's remaining 14 hours count; Monday adds from midnight.
+  assert.equal(workingHoursBetween(fri10, '2027-01-11T06:00:00Z', none), 14 + 10, 'Friday 14h left + Monday 10h; Saturday and Sunday count for nothing');
+  assert.equal(evaluateTat('ALERT', fri10, none, '2027-01-08T08:00:00Z').status, 'GREEN', '24 h TAT, 4 h used');
+  assert.equal(evaluateTat('ALERT', fri10, none, '2027-01-11T06:00:00Z').status, 'RED', 'Friday 10:00 to Monday 10:00 local is a full working day: overdue');
+  assert.equal(evaluateTat('ALERT', fri10, none, '2027-01-09T20:00:00Z').status, 'YELLOW', 'only the 14 h left of Friday have run, which is past half of 24');
+  assert.equal(evaluateTat('ONBOARDING', fri10, none, '2027-01-11T06:00:00Z').status, 'YELLOW', '48 h TAT, 24 h used is exactly half: yellow starts at half');
+  assert.equal(evaluateTat('ONBOARDING', fri10, none, '2027-01-08T20:00:00Z').status, 'GREEN', '48 h TAT, 14 h used');
+  // A listed holiday is not counted either: with Monday off, Friday 10:00 to Tuesday 10:00 local is 14 + 10 hours.
+  assert.equal(workingHoursBetween(fri10, '2027-01-12T06:00:00Z', new Set(['2027-01-11'])), 24, 'Monday listed as a holiday');
+});
+
+test('Z05 Country ratings read from the complead.ai page: score bands become Low / Medium / High, Critical counts as High, unknown names are reported', async () => {
+  const { parseCompleadHtml, ratingFromCompleadScore } = await import('../src/modules/m03-risk/country-risk.ts');
+  const li = (name: string, rank: number, score: number) => `<li><button type="button" data-name="${name}"><span class="no">${rank}</span><span>${name}</span><i class="sw" style="background:#000"></i><span class="s">${score}</span></button></li>`;
+  const html = [li('Iran', 1, 91), li('Pakistan', 46, 47), li('Norway', 150, 20), li('C&#xF4;te d&#x27;Ivoire', 80, 55), li('Narnia', 90, 40)].join('\n');
+  const r = parseCompleadHtml(html);
+  const by = Object.fromEntries(r.rows.map((x) => [x.code, x]));
+  assert.equal(by.IR.rating, 'HIGH'); assert.equal(by.IR.score, 91);
+  assert.equal(by.PK.rating, 'MEDIUM');
+  assert.equal(by.NO.rating, 'LOW');
+  assert.equal(by.CI.rating, 'HIGH', 'an HTML-encoded name is read, and 55 is the start of High');
+  assert.deepEqual(r.skipped, ['Narnia']);
+  assert.deepEqual([34, 35, 54, 55, 74, 75].map(ratingFromCompleadScore), ['LOW', 'MEDIUM', 'MEDIUM', 'HIGH', 'HIGH', 'HIGH']);
+});

@@ -16,8 +16,21 @@ const db = openDb(DATA_DIR);
 syncModuleRegistry(db);
 const { user: master } = ensureMaster(db, DEMO_PASSWORD);
 
-if (one(db, 'SELECT 1 AS x FROM organizations WHERE name = ?', ORG_NAME)) {
-  console.log(`"${ORG_NAME}" already exists; nothing changed. Use "npm run reset-demo" to start again.`);
+// Accounts added after the first release: created on any start where they are missing, so an existing demo firm gets them too.
+const EXTRA_ACCOUNTS: [string, string, string, string[]][] = [
+  ['CDD Maker 2', 'maker1@test.com', 'Mariam Maker', ['CDD_MAKER']],
+  ['CDD Checker 2', 'checker1@test.com', 'Chetan Checker', ['CDD_CHECKER']],
+];
+const existingOrg = one(db, 'SELECT id FROM organizations WHERE name = ?', ORG_NAME);
+if (existingOrg) {
+  let added = 0;
+  for (const [label, email, displayName, roles] of EXTRA_ACCOUNTS) {
+    if (one(db, 'SELECT 1 AS x FROM users WHERE lower(email) = ?', email)) continue;
+    const id = insertUser(db, { orgId: existingOrg.id, email, displayName, roles, password: DEMO_PASSWORD, mustChangePassword: false });
+    audit(db, { orgId: existingOrg.id, actor: master, category: 'CONFIG', action: 'USER_CREATED', objectType: 'USER', objectId: id, details: { roles } });
+    recordCredential(label, email, DEMO_PASSWORD); added++;
+  }
+  console.log(`"${ORG_NAME}" already exists; ${added ? `${added} missing demo account(s) added` : 'nothing changed'}. Use "npm run reset-demo" to start again.`);
 } else {
   const accounts: [string, string, string, string[]][] = [
     ['Firm Admin', 'admin@test.com', 'Aisha Admin', ['FIRM_ADMIN']],
@@ -26,6 +39,7 @@ if (one(db, 'SELECT 1 AS x FROM organizations WHERE name = ?', ORG_NAME)) {
     ['Business Head', 'businesshead@test.com', 'Bilal Business Head', ['BUSINESS_HEAD']],
     ['Compliance Officer', 'officer@test.com', 'Omar Officer', ['COMPLIANCE_OFFICER']],
     ['Read-only Auditor', 'auditor@test.com', 'Anya Auditor', ['READ_ONLY_AUDITOR']],
+    ...EXTRA_ACCOUNTS,
   ];
   const credentials: [string, string, string][] = [];
   tx(db, () => {
