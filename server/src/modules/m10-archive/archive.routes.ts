@@ -94,8 +94,8 @@ export function archiveRoutes(deps: ArchiveDeps): Router {
     const statuses = items.map((i) => itemStatus(db, i));
     const archivedIds = new Set(items.map((i) => i.source_document_id));
     res.json({
-      storage: { mode: archive.mode, description: archive.describe(), cloud: 'NOT IMPLEMENTED' },
-      deletion: 'NOT IMPLEMENTED',
+      storage: { mode: archive.mode, description: archive.describe(), cloud: 'Not enabled' },
+      deletion: 'Not enabled',
       counts: {
         total: items.length,
         retained: statuses.filter((s) => s === 'RETAINED').length,
@@ -252,7 +252,7 @@ export function masterRetentionRoutes(deps: ArchiveDeps): Router {
       classes: RETENTION_CLASSES, startEvents: START_EVENTS,
       policies: policiesFor(db, orgId),
       categories: listCddDocumentCategoriesV1(db, orgId).map((c) => ({ ...c, classId: map[c.id] ?? 'OTHER', mapped: c.id in map })),
-      storage: { mode: archive.mode, cloud: 'NOT IMPLEMENTED' },
+      storage: { mode: archive.mode, cloud: 'Not enabled' },
     };
   };
 

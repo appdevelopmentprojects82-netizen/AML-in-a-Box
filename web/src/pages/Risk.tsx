@@ -112,7 +112,7 @@ function QuickRiskCheck() {
             <h2 style={{ margin: 0 }}>{res.status === 'INCOMPLETE' ? 'Cannot be rated yet' : <>Overall rating <RatingBadge r={res.overall} /></>}</h2>
             <div className="row"><CreateCddButton source="RISK_CHECK" customerType={f.customerType as 'INDIVIDUAL' | 'COMPANY'} fields={cddFields()} parties={parties} /></div>
           </div>
-          <p className="muted small">Quick check from the answers above · country lists version {res.rulesVersion} · {fmt(res.ranAt)} · not saved, no screening run.</p>
+          <p className="muted small">Quick check from the answers above · {fmt(res.ranAt)} · not saved, no screening run.</p>
           {res.status === 'INCOMPLETE' && <div className="notice warn"><ul style={{ margin: 0 }}>{res.missing.map((m: any) => <li key={m.key}>{m.label} is missing</li>)}</ul></div>}
           {res.assumed.length > 0 && <div className="notice info"><b>Treated as No because they were not asked:</b> {res.assumed.join(' · ')}. The rating can go up if any of these is Yes.</div>}
           <ol>{res.steps.map((x: string, i: number) => <li key={i}>{x}</li>)}</ol>
@@ -280,9 +280,6 @@ export function AssessmentView({ a, canAssess, onNew }: { a: any; canAssess: boo
         <dt>Cash</dt><dd>{flagText(d.inputs.cashUse)}</dd>
         <dt>Sanctions screening</dt><dd>{!d.screening.available ? 'Module M02 not enabled for this firm: the true-match override was not evaluated' : d.screening.trueMatch ? 'TRUE match recorded' : d.screening.status ? `Latest result: ${label(d.screening.status)}` : 'Customer not screened yet'}{d.screening.basis === 'EARLIER_STILL_PENDING' ? ' (an earlier true match still counts until a reviewer decides the new result)' : ''}</dd>
       </dl>
-      <details><summary>Country lists used for this assessment (version {d.rules.version})</summary>
-        <div className="small" style={{ marginTop: 8 }}><b>Sanctioned:</b> {d.rules.sanctioned.map(countryName).join(', ')}<br /><b>High-risk:</b> {d.rules.highRisk.map(countryName).join(', ')}<br /><span className="muted">{d.rules.highRiskSource}</span></div>
-      </details>
       <p className="muted small" style={{ marginBottom: 0 }}>Assessments are permanent records. A Restricted rating routes the case to the Business Head first and then to the Compliance Officer; the system does not itself block onboarding, that is a decision for the firm's own procedures.</p>
     </div>
   );

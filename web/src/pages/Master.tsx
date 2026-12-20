@@ -53,7 +53,7 @@ export function OrgList() {
       <form className="card" onSubmit={create}>
         <h2>New organization</h2>
         <div className="grid3">
-          <label className="f">Name <span className="help">Use a synthetic test name.</span>
+          <label className="f">Name
             <input type="text" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></label>
           <label className="f">Sector <span className="help">Recorded label; no sector rules are attached.</span>
             <select value={form.sector} onChange={(e) => setForm({ ...form, sector: e.target.value })}>{meta.sectors.map((s) => <option key={s} value={s}>{label(s)}</option>)}</select></label>
@@ -127,7 +127,7 @@ export function OrgDetail() {
 
       <div className="card">
         <h2>Module entitlements</h2>
-        <p className="muted small">Entitlements are enforced by the server on every API call. Modules that are not implemented cannot be enabled.</p>
+        <p className="muted small">Entitlements are enforced by the server on every API call.</p>
         <table>
           <thead><tr><th>Module</th><th>Build status</th><th>Entitlement</th><th /></tr></thead>
           <tbody>

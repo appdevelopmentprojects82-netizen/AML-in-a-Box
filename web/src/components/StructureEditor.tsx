@@ -29,6 +29,9 @@ export function layoutTree(nodes: TreeNode[]) {
   return { placed, width: Math.max(1, slot) * (BOX_W + GAP_X) - GAP_X, height: (maxDepth + 1) * (BOX_H + GAP_Y) - GAP_Y };
 }
 
+/** Names in the chart are kept in English letters: accents are dropped and other scripts cannot be typed or pasted. */
+const english = (v: string) => v.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 .,'&()/\-]/g, '').replace(/\n/g, ' ');
+
 const newId = () => `n${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 
 export function StructureEditor({ nodes, onChange }: { nodes: TreeNode[]; onChange: (n: TreeNode[]) => void }) {
@@ -74,12 +77,12 @@ export function StructureEditor({ nodes, onChange }: { nodes: TreeNode[]; onChan
                   <input type="text" inputMode="decimal" value={n.percent} placeholder="–" aria-label="Ownership percentage" onChange={(e) => patch(n.id, { percent: e.target.value.replace(/[^0-9.]/g, '').slice(0, 6) })} />%
                 </div>
               )}
-              <textarea className="sname" rows={2} value={n.name} placeholder="Click to enter a name" aria-label="Name" onChange={(e) => rename(n, e.target.value.replace(/\n/g, ' '))} />
+              <textarea className="sname" rows={2} value={n.name} placeholder="Click to enter a name" aria-label="Name" onChange={(e) => rename(n, english(e.target.value))} />
               {ph
                 ? <textarea className="shint" rows={3} value={n.detail} aria-label="What is missing" onChange={(e) => patch(n.id, { detail: e.target.value })} />
                 : <>
-                    <input className="srole" type="text" value={n.role} placeholder={root ? 'Subject company' : 'Role'} aria-label="Role" onChange={(e) => patch(n.id, { role: e.target.value })} />
-                    <input className="snat" type="text" value={n.nationality} placeholder={root ? 'Country of incorporation' : 'Nationality'} aria-label={root ? 'Country of incorporation' : 'Nationality'} onChange={(e) => patch(n.id, { nationality: e.target.value })} />
+                    <input className="srole" type="text" value={n.role} placeholder={root ? 'Subject company' : 'Role'} aria-label="Role" onChange={(e) => patch(n.id, { role: english(e.target.value) })} />
+                    <input className="snat" type="text" value={n.nationality} placeholder={root ? 'Country of incorporation' : 'Nationality'} aria-label={root ? 'Country of incorporation' : 'Nationality'} onChange={(e) => patch(n.id, { nationality: english(e.target.value) })} />
                   </>}
               <button type="button" className="sadd" title="Add a box below" aria-label="Add a box below" onClick={() => setMenu(menu === n.id ? null : n.id)}>+</button>
               {menu === n.id && (

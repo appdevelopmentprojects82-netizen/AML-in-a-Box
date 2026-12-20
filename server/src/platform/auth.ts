@@ -112,13 +112,13 @@ export function applyProfile(user: AuthUser, active: string | null): AuthUser {
 }
 
 function userDto(db: Db, u: AuthUser, allRoles: string[] = u.roles) {
-  const org = u.orgId ? one(db, 'SELECT name FROM organizations WHERE id = ?', u.orgId) : null;
+  const org = u.orgId ? one(db, 'SELECT name, jurisdiction FROM organizations WHERE id = ?', u.orgId) : null;
   const profiles = profilesOf(allRoles);
   return { ...u, allRoles, profiles: profiles.length > 1 ? profiles : [], activeProfile: profiles.length > 1 ? profiles.find((p) => u.roles.includes(p)) ?? null : null,
-    orgName: org?.name ?? null, isMaster: u.roles.includes(MASTER_ROLE) };
+    orgName: org?.name ?? null, firmCountry: org ? 'AE' : null, firmCurrency: org ? 'AED' : null, isMaster: u.roles.includes(MASTER_ROLE) };
 }
 
-// Simple in-memory brute-force throttle (per e-mail). Resets on restart; adequate for a local prototype.
+// Simple in-memory brute-force throttle (per e-mail). Resets on restart; adequate for a single server.
 const failures = new Map<string, { count: number; lockedUntil: number }>();
 const DUMMY_HASH = hashPassword(crypto.randomBytes(8).toString('hex'));
 

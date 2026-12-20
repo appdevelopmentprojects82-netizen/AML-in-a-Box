@@ -94,7 +94,7 @@ test('A02 Master configures retention per class; defaults are indefinite (100 ye
     assert.equal(p.legallyReviewed, false);
   }
   assert.deepEqual(v.body.categories.map((c: any) => [c.id, c.classId]), [['identity_document', 'OTHER'], ['other', 'OTHER']]);
-  assert.equal(v.body.storage.cloud, 'NOT IMPLEMENTED');
+  assert.equal(v.body.storage.cloud, 'Not enabled');
   assert.doesNotMatch(JSON.stringify(v.body), /Synthetic Person|synthetic-identity/, 'no firm content in vendor configuration view');
 
   const base = `/master/organizations/${orgA}/retention`;
@@ -127,7 +127,7 @@ test('A03 Enabling M10 copies nothing by itself; an explicit migration archives 
   assert.equal(s.body.counts.total, 0);
   assert.equal(s.body.counts.awaitingArchive, 1);
   assert.equal(s.body.storage.mode, 'LOCAL_TEST_ARCHIVE');
-  assert.equal(s.body.deletion, 'NOT IMPLEMENTED');
+  assert.equal(s.body.deletion, 'Not enabled');
 
   assert.equal((await admin.client.get('/firm/archive/summary')).status, 403, 'Firm Admin has no CDD role, so no archive access');
   for (const u of [maker, checker]) {

@@ -48,7 +48,9 @@ Answer with ONE JSON object and nothing else, with these keys (omit any you cann
  "notes": string
 }
 Field keys: ${FIELD_KEYS.join(', ')}.
+Read only the fields that belong to the document in front of you. A passport gives fullName, dateOfBirth, placeOfBirth, nationality, passportNumber, passportIssueDate and passportExpiryDate only: NEVER fill any nationalId* field from a passport, and never use a passport number as a national ID number. An Emirates ID or national ID card gives the nationalId* fields (and name, date of birth, nationality) only: never fill passport* fields from it. A trade licence or incorporation document gives the company fields only.
 Dates must be YYYY-MM-DD. "nationality" is the country name in English. "nationalIdNumber" is written WITHOUT dashes or spaces.
+Names must always be in English letters (A-Z): when a document prints a name in Arabic, Cyrillic, Chinese or another script, use the English / Latin spelling printed beside it on the same document (passports and Emirates IDs print both); if none is printed, transliterate it. Never return non-Latin letters in any name.
 "fullName" is the person's complete name as printed. When the document prints the surname and the given names separately (a passport does), write the given names first and then the surname, for example "BILAL AHMED KHAN". Copy the spelling exactly; do not translate or shorten it. "jurisdiction" is the country or territory of incorporation. "companyName" is the legal name of the company the document is about.
 "owners" lists shareholders, partners and beneficial owners ("persons with significant control") of the company the document is about. "kind" says whether each is a natural person or a company. "percent" is the percentage as printed.
 When a document gives a band instead of a number (for example Companies House "75% or more", "more than 25% but not more than 50%"), put the band text in "percentText" and leave "percent" null. When a share certificate, register or MoA gives a NUMBER OF SHARES, put it in "shares" and, if the total number of issued shares is printed, in "totalShares"; do not calculate percentages yourself. "roles" may include "Shareholder", "UBO", "Director", "Secretary".
@@ -107,11 +109,26 @@ export function readMrz(lines: string[]): { passportNumber?: string; dateOfBirth
   return Object.keys(out).length ? out : null;
 }
 
+const PASSPORT_KEYS = new Set<string>(['passportNumber', 'passportIssueDate', 'passportExpiryDate']);
+const NATIONAL_ID_KEYS = new Set<string>(['nationalIdNumber', 'nationalIdIssueDate', 'nationalIdExpiryDate']);
+const NAME_KEYS = new Set<string>(['fullName', 'companyName']);
+
+/** Names are kept in English letters. Accents are removed; anything still outside A-Z (Arabic, Cyrillic, Chinese...) is dropped and the caller is told. */
+export function latinName(value: string): { value: string; changed: boolean } {
+  const plain = value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  const cleaned = plain.replace(/[^A-Za-z0-9 .,'&()\/\-]/g, ' ').replace(/\s+/g, ' ').trim();
+  return { value: cleaned, changed: /[^\x00-\x7F]/.test(plain) };
+}
+
 export function validateExtraction(fileName: string, raw: any): ExtractedDocument {
   const doc: ExtractedDocument = { fileName, readable: true, documentType: typeof raw?.documentType === 'string' ? raw.documentType.slice(0, 40) : null, fields: [], owners: [], officers: [], links: [], notes: typeof raw?.notes === 'string' ? raw.notes.slice(0, 500) : '', warnings: [] };
   const mrz = Array.isArray(raw?.mrz) ? readMrz(raw.mrz.filter((x: unknown) => typeof x === 'string')) : null;
   const today = new Date().toISOString().slice(0, 10);
+  const docType = doc.documentType;
   for (const key of FIELD_KEYS) {
+    // A passport never supplies national ID details, and an ID card never supplies passport details.
+    if (docType === 'passport' && NATIONAL_ID_KEYS.has(key)) continue;
+    if ((docType === 'emirates_id' || docType === 'national_id') && PASSPORT_KEYS.has(key)) continue;
     const f = raw?.fields?.[key];
     if (!f || typeof f.value !== 'string' || !f.value.trim()) continue;
     let value = f.value.trim().slice(0, key === 'address' || key === 'businessActivity' ? 500 : 200);
@@ -119,6 +136,7 @@ export function validateExtraction(fileName: string, raw: any): ExtractedDocumen
     let confidence = typeof f.confidence === 'number' && f.confidence >= 0 && f.confidence <= 1 ? f.confidence : 0.5;
     if (DATE_KEYS.has(key) && !realDate(value)) { warnings.push('Not a valid date; check the document'); confidence = Math.min(confidence, 0.3); }
     if (key === 'nationalIdNumber') value = value.replace(/[\s-]/g, '');
+    if (NAME_KEYS.has(key)) { const n = latinName(value); if (n.changed) { warnings.push('The name had letters outside English; check the spelling against the document'); confidence = Math.min(confidence, 0.6); } value = n.value || value; }
     if (key === 'nationality') {
       const code = toCountryCode(value);
       if (code) value = regions.of(code) ?? value; else { warnings.push('Country not recognised'); confidence = Math.min(confidence, 0.4); }
@@ -158,13 +176,13 @@ export function validateExtraction(fileName: string, raw: any): ExtractedDocumen
     const natCode = typeof o.nationality === 'string' && o.nationality.trim() ? toCountryCode(o.nationality) : null;
     if (typeof o.nationality === 'string' && o.nationality.trim() && !natCode) warnings.push('Nationality not recognised');
     const roles = (Array.isArray(o.roles) ? o.roles : []).filter((r: unknown): r is string => typeof r === 'string' && !!r.trim()).map((r: string) => r.trim().slice(0, 40)).slice(0, 5);
-    doc.owners.push({ name: o.name.trim().slice(0, 200), percent, percentText: typeof o.percentText === 'string' ? o.percentText.trim().slice(0, 60) : '', shares, nationality: natCode ? regions.of(natCode) ?? null : null, kind: kindOf(o.kind), roles, warnings });
+    doc.owners.push({ name: latinName(o.name.trim()).value.slice(0, 200) || o.name.trim().slice(0, 200), percent, percentText: typeof o.percentText === 'string' ? o.percentText.trim().slice(0, 60) : '', shares, nationality: natCode ? regions.of(natCode) ?? null : null, kind: kindOf(o.kind), roles, warnings });
   }
   for (const o of Array.isArray(raw?.officers) ? raw.officers.slice(0, 40) : []) {
     if (typeof o?.name !== 'string' || !o.name.trim()) continue;
     const role = (OFFICER_ROLES as readonly string[]).find((r) => r.toLowerCase() === String(o.role ?? '').trim().toLowerCase()) ?? 'Other';
     const natCode = typeof o.nationality === 'string' && o.nationality.trim() ? toCountryCode(o.nationality) : null;
-    doc.officers.push({ name: o.name.trim().slice(0, 200), role, kind: kindOf(o.kind), nationality: natCode ? regions.of(natCode) ?? null : null });
+    doc.officers.push({ name: latinName(o.name.trim()).value.slice(0, 200) || o.name.trim().slice(0, 200), role, kind: kindOf(o.kind), nationality: natCode ? regions.of(natCode) ?? null : null });
   }
   const total = doc.owners.reduce((a, o) => a + (o.percent ?? 0), 0);
   if (total > 100.01) doc.warnings.push(`The owner percentages add up to ${Math.round(total * 100) / 100}%, which is more than 100%`);

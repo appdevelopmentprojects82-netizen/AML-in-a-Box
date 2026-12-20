@@ -34,7 +34,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown)
 
 export interface Me {
   id: string; email: string; displayName: string; roles: string[];
-  orgId: string | null; orgName: string | null; isMaster: boolean; mustChangePassword: boolean;
+  orgId: string | null; orgName: string | null; firmCountry?: string | null; firmCurrency?: string | null; isMaster: boolean; mustChangePassword: boolean;
   allRoles?: string[]; profiles?: string[]; activeProfile?: string | null;
 }
 export interface Meta {
@@ -49,7 +49,8 @@ export interface FieldDef {
   options?: { value: string; label: string }[]; min?: number; max?: number; maxLength?: number;
   showInList?: boolean; deprecated?: boolean; noFuture?: boolean; format?: 'amount'; riskRole?: string;
   dataRole?: string; currencyFieldId?: string; showIf?: { fieldId: string; equals: string };
-  sumOf?: { sectionId: string; fieldId: string }; currencyFrom?: { sectionId: string; fieldId: string };
+  sumOf?: { sectionId: string; fieldId: string; plus?: { sectionId: string; fieldId: string; times: number } }; currencyFrom?: { sectionId: string; fieldId: string };
+  usdEquivalent?: boolean; currencyDefault?: 'FIRM';
 }
 export interface SectionDef { id: string; title: string; repeatable: boolean; minItems?: number; maxItems?: number; fields: FieldDef[] }
 export interface DocCategoryDef { id: string; label: string; required: boolean; deprecated?: boolean }

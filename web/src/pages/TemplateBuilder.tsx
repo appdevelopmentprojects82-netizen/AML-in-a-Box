@@ -291,7 +291,7 @@ export function TemplateBuilder() {
 
       {tab === 'preview' && (
         <div className="card">
-          <div className="notice info">This is how a maker will see the draft form. Type synthetic test values and press "Validate test data" to run the real submission rules. Nothing entered here is stored.</div>
+          <div className="notice info">This is how a maker will see the draft form. Type sample values and press "Validate test data" to run the real submission rules. Nothing entered here is stored.</div>
           <FormRenderer definition={def} answers={test} onChange={(a) => { setTest(a); setTestErrors(null); }} errors={testErrors ?? {}} countries={meta.countries} />
           <div className="section">
             <button className="primary" onClick={validateTest}>Validate test data</button>

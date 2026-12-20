@@ -41,7 +41,7 @@ const answersFor = (name: string, over: Record<string, any> = {}) => ({
   business: { business_sector: 'real_estate', re_transaction: 'purchase', re_property_type: 'residential' },
   identity: { full_name: name, date_of_birth: '1985-03-12', nationality: 'GB', country_of_residence: 'AE', address_line1: 'Synthetic Street 1', city: 'Dubai', address_country: 'AE', ...(over.identity ?? {}) },
   funds: { occupation: 'Engineer', income_type: 'salaried', annual_income_currency: 'AED', estimated_wealth: 1000000, source_of_wealth: 'Savings', ...(over.funds ?? {}) },
-  income_sources: over.income_sources ?? [{ _id: 'inc1', income_source: 'salary', income_amount: 120000 }],
+  income_sources: over.income_sources ?? [{ _id: 'inc1', income_source: 'business', income_amount: 120000 }],
   relationship: { purpose: 'Buy a flat', payment_mode: 'bank_transfer', currency: 'AED', sanctioned_region: false },
   risk_questions: { sanctioned_flows: false, adverse_news: false, cash_use: false, pep_declared: false },
 });
@@ -100,15 +100,17 @@ test('W02 The phone field of a CDD case is stored in the international format an
 test('W03 Annual income is calculated from the listed sources, beside its currency drop-down', async () => {
   const fields = DEMO_INDIVIDUAL.sections.flatMap((s) => s.fields);
   const income = fields.find((f) => f.id === 'annual_income')!;
-  assert.equal(income.currencyFieldId, 'annual_income_currency');
-  assert.deepEqual(income.sumOf, { sectionId: 'income_sources', fieldId: 'income_amount' });
+  assert.equal(income.currencyFrom?.fieldId, 'annual_income_currency');
+  assert.deepEqual(income.sumOf, { sectionId: 'income_sources', fieldId: 'income_amount', plus: { sectionId: 'funds', fieldId: 'monthly_salary', times: 12 } });
   const c = await draftCase(maker, 'Income Ivo', {
-    funds: { annual_income_currency: 'AED', annual_income: 1, estimated_wealth: 5_000_000, source_of_wealth: 'Savings' },
-    income_sources: [{ _id: 'a1', income_source: 'salary', income_amount: 6_000_000.5 }, { _id: 'a2', income_source: 'investment', income_amount: 4_000_000 }, { _id: 'a3', income_source: 'family_support', income_amount: 0.1 }],
+    funds: { annual_income_currency: 'AED', monthly_salary: 1000, estimated_wealth: 5_000_000, source_of_wealth: 'Savings' },
+    income_total: { annual_income: 1 },
+    income_sources: [{ _id: 'a1', income_source: 'business', income_amount: 6_000_000.5 }, { _id: 'a2', income_source: 'investment', income_amount: 4_000_000 }, { _id: 'a3', income_source: 'family_support', income_amount: 0.1 }],
   });
   assert.equal(c.status, 200, JSON.stringify(c.body));
-  const a = (await maker.client.get(`/firm/cdd/${c.id}`)).body.revision.answers.funds;
-  assert.equal(a.annual_income, 10_000_000.6, 'the total is worked out by the server from the sources; the typed 1 is ignored');
+  const all = (await maker.client.get(`/firm/cdd/${c.id}`)).body.revision.answers;
+  const a = all.funds;
+  assert.equal(all.income_total.annual_income, 10_012_000.6, 'monthly salary x 12 plus the sources, worked out by the server; the typed 1 is ignored');
   assert.equal(a.annual_income_currency, 'AED');
   assert.equal(a.estimated_wealth, 5_000_000);
 });
@@ -416,7 +418,7 @@ test('W11 A maker can change a true / false match while the case is a draft or w
   assert.ok(all(app.db, "SELECT 1 FROM audit_events WHERE action = 'SANCTIONS_DECISION_AMENDED'").length >= 1);
   assert.throws(() => app.db.exec("UPDATE m02_decisions SET decision = 'FALSE_MATCH'"), /immutable/, 'rows are never overwritten');
   // Submitted: locked.
-  const files = await maker.client.upload(`/firm/cdd/${c.id}/documents`, { categoryId: 'identity', docType: 'passport' }, 'passport.pdf', PDF);
+  const files = await maker.client.upload(`/firm/cdd/${c.id}/documents`, { categoryId: 'customer' }, 'passport.pdf', PDF);
   assert.equal(files.status, 201, JSON.stringify(files.body));
   const sub = await maker.client.post(`/firm/cdd/${c.id}/submit`, { expectedRowVersion: files.body.customer.rowVersion });
   assert.equal(sub.status, 200, JSON.stringify(sub.body));

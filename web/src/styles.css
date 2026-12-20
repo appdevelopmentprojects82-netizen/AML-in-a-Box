@@ -379,3 +379,33 @@ button:disabled, button:disabled:hover, button.primary:disabled, button.primary:
 .tatbar > i { display: block; height: 100%; border-radius: 6px; }
 .tat--GREEN > i { background: #2E9E5B; } .tat--YELLOW > i { background: #E3B02A; } .tat--RED > i { background: #D14343; }
 .tatnote { font-size: 12px; margin-top: 4px; color: #2E3138; white-space: nowrap; }
+
+/* Side panel spacing: clear gaps between the upload form, the list of documents and the steps below */
+.side-actions form { margin-bottom: 8px; }
+.side-actions .doclist { margin-top: 16px; margin-bottom: 6px; }
+.side-actions .side-step { margin-top: 20px; padding-top: 18px; }
+.side-actions .side-step button + .muted { display: block; margin-top: 10px; }
+.usdnote { margin-top: 6px; font-size: 13px; color: #2E3138; }
+.powered { margin: 36px 0 18px; text-align: center; font-size: 11px; color: var(--muted); letter-spacing: .02em; }
+
+/* Company structure chart: the boxes keep their own compact look whatever the general form styles say */
+.sed .sbox input, .sed .sbox textarea {
+  width: 100%; min-height: 0; padding: 0 3px; margin: 0; border: 1px solid transparent; border-radius: 4px; background: transparent; box-shadow: none;
+  color: #14233b; font: inherit; text-align: center; resize: none;
+}
+.sed .sbox input:hover, .sed .sbox textarea:hover { border-color: #c5d0e3; background: rgba(255, 255, 255, .85); }
+.sed .sbox input:focus, .sed .sbox textarea:focus { outline: none; border-color: #2f5fb3; background: #fff; color: #14233b; }
+.sed .sbox .sname { font-size: 12.5px; font-weight: 700; line-height: 1.25; height: 32px; }
+.sed .sbox .srole, .sed .sbox .snat { font-size: 11px; line-height: 1.3; height: 17px; }
+.sed .sbox .shint { font-size: 9.5px; line-height: 1.2; height: 40px; color: #92400e; }
+.sed .sbox.ph .sname { color: #92400e; font-size: 11.5px; }
+.sed .sbox.root input, .sed .sbox.root textarea { color: #fff; }
+.sed .sbox.root input:focus, .sed .sbox.root textarea:focus { color: #14233b; }
+.sed .sbox.root input::placeholder, .sed .sbox.root textarea::placeholder { color: #aebbd2; }
+.sed .spct input { width: 56px; display: inline-block; font-size: 15px; font-weight: 800; color: #0b6b3a; text-align: right; }
+.sed .sbox .sadd { position: absolute; left: 50%; bottom: -14px; transform: translateX(-50%); width: 26px; height: 26px; min-height: 0; padding: 0; border-radius: 50%;
+  border: 2px solid #fff; background: #2f5fb3; color: #fff; font-size: 18px; font-weight: 700; line-height: 22px; box-shadow: 0 1px 4px rgba(0, 0, 0, .35); z-index: 3; }
+.sed .sbox .sadd:hover { background: #14233b; color: #fff; }
+.sed .sbox .sdel { position: absolute; top: -10px; right: -10px; width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 1px solid #b42318; background: #fff; color: #b42318; font-size: 15px; line-height: 18px; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); z-index: 3; }
+.sed .sbox .sdel:hover { background: #b42318; color: #fff; }
+.sed .sbox { padding-bottom: 18px; }

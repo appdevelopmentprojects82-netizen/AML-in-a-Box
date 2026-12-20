@@ -49,6 +49,14 @@ export class Client {
     form.set('file', new Blob([new Uint8Array(content)]), fileName);
     return this.req('POST', url, form);
   }
+
+  /** Several files in one request, the way the upload form sends them. */
+  uploadMany(url: string, fields: Record<string, string>, files: { name: string; content: Buffer }[]) {
+    const form = new FormData();
+    for (const [k, v] of Object.entries(fields)) form.set(k, v);
+    for (const f of files) form.append('files', new Blob([new Uint8Array(f.content)]), f.name);
+    return this.req('POST', url, form);
+  }
 }
 
 export async function startApp(dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aml-test-'))) {

@@ -37,7 +37,7 @@ function migrate(db: Db): void {
       if (noFk) db.exec('PRAGMA foreign_keys = ON');
     }
   }
-  // This prototype is for synthetic data only; the marker guards the reset script.
+  // Internal marker: the reset script refuses to run unless the database carries it.
   run(db, "INSERT OR IGNORE INTO meta (key, value) VALUES ('data_class', 'SYNTHETIC_DEMO')");
 }
 

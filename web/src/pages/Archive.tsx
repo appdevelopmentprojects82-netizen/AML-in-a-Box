@@ -29,7 +29,7 @@ export function RetentionPanel({ base }: { base: string }) {
       <h2>M10 · Retention rules</h2>
       <p className="muted small">
         Applies when M10 is enabled for this organization. The 10-year default is an editable starting value, not a verified legal rule.
-        Changes apply to documents archived afterwards. Archive storage: local test archive; cloud storage NOT IMPLEMENTED. This screen shows configuration only, never archived documents.
+        Changes apply to documents archived afterwards. This screen shows configuration only, never archived documents.
       </p>
       <ErrorNote error={error} />
       {msg && <div className="notice ok">{msg}</div>}

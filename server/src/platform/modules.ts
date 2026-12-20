@@ -12,9 +12,9 @@ export const MODULE_CATALOG: { id: string; name: string; description: string; st
   { id: 'M06', name: 'Alerts & Investigations', description: 'Alerts from the overnight screening: investigate, close as false match, true match or closed satisfactory / unsatisfactory, with maker-checker approval.', status: 'IMPLEMENTED', version: '0.1.0' },
   { id: 'M07', name: 'GoAML Reporting', description: 'SAR, STR, CNMR, PNMR, DPMSR and REAR forms prepared by a maker, approved by a checker, and downloadable in Word and PDF.', status: 'IMPLEMENTED', version: '0.2.0' },
   { id: 'M09', name: 'Policies & Procedures', description: 'Central library of policies and procedures by category, newest first.', status: 'IMPLEMENTED', version: '0.1.0' },
-  { id: 'M10', name: 'Document Retention / Cloud Archive', description: 'Encrypted archive of approved CDD evidence, retention rules and legal holds. Cloud storage: NOT IMPLEMENTED.', status: 'IMPLEMENTED', version: '0.1.0' },
+  { id: 'M10', name: 'Document Retention / Cloud Archive', description: 'Encrypted archive of approved CDD evidence, retention rules and legal holds.', status: 'IMPLEMENTED', version: '0.1.0' },
   { id: 'M11', name: 'Training Records', description: 'Staff AML training records, with an Excel template to upload.', status: 'IMPLEMENTED', version: '0.1.0' },
-  { id: 'M13', name: 'Compliance Dashboard / Reports', description: 'Date-range customer reports and per-customer detail reports with Excel and PDF export. Dashboard KPIs and screening results: NOT IMPLEMENTED.', status: 'IMPLEMENTED', version: '0.1.0' },
+  { id: 'M13', name: 'Compliance Dashboard / Reports', description: 'Date-range customer reports and per-customer detail reports with Excel and PDF export.', status: 'IMPLEMENTED', version: '0.1.0' },
   { id: 'M15', name: '360 Customer View', description: 'Every onboarded customer, A to Z. Search by name, passport, national ID, phone or e-mail and see everything held about them, with their documents.', status: 'IMPLEMENTED', version: '0.1.0' },
   { id: 'M16', name: 'Document Reader', description: 'Upload several documents, read the details with AI into editable fields, and produce a PDF.', status: 'IMPLEMENTED', version: '0.1.0' },
 ];

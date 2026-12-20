@@ -19,7 +19,7 @@ export class Pdf {
   private footerLeft: string;
   constructor(title: string, footerLeft: string, info: { generatedBy: string; generatedAt: string }) {
     this.title = title; this.footerLeft = footerLeft;
-    this.doc = new PDFDocument({ size: 'A4', margins: { top: 60, bottom: 56, left: 50, right: 50 }, bufferPages: true, info: { Title: title, Creator: 'AML-in-a-Box prototype' } });
+    this.doc = new PDFDocument({ size: 'A4', margins: { top: 60, bottom: 56, left: 50, right: 50 }, bufferPages: true, info: { Title: title, Creator: 'Kestrel Intelligence' } });
     this.doc.on('data', (c: Buffer) => this.chunks.push(c));
     this.done = new Promise((resolve, reject) => { this.doc.on('end', () => resolve(Buffer.concat(this.chunks))); this.doc.on('error', reject); });
     this.width = this.doc.page.width - 100;

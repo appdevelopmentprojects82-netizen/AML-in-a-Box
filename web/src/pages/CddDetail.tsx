@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ApiError, api, countryName, fmt, label } from '../api';
 import type { TemplateDefinition } from '../api';
 import { ErrorNote, useSession } from '../App';
-import { DateInput, FormRenderer, newItemId } from '../components/FormRenderer';
+import { FormRenderer, newItemId, withCurrencyDefaults } from '../components/FormRenderer';
 import { Organogram } from '../components/Organogram';
 import { StructureEditor } from '../components/StructureEditor';
 import type { TreeNode } from '../components/StructureEditor';
@@ -26,6 +26,8 @@ function partiesOf(def: TemplateDefinition, answers: Answers) {
   return out;
 }
 
+const MAX_FILES = 10;
+
 export function CddDetail() {
   const { id } = useParams();
   const nav = useNavigate();
@@ -43,7 +45,8 @@ export function CddDetail() {
   const [submitComment, setSubmitComment] = useState('');
   const [note, setNote] = useState('');
   const [history, setHistory] = useState<any[] | null>(null);
-  const [upload, setUpload] = useState({ categoryId: '', docType: '', partyRef: '', documentDate: '' });
+  const [upload, setUpload] = useState({ categoryId: '' });
+  const [picked, setPicked] = useState<File[]>([]);
   const [hints, setHints] = useState<Record<string, { confidence: number; warnings: string[]; source: string; verified: boolean }>>({});
   const [fill, setFill] = useState<any>(null);
   const [screen, setScreen] = useState<any>(null);
@@ -53,9 +56,14 @@ export function CddDetail() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const apply = useCallback((detail: any) => {
-    setD(detail); setAnswers(detail.revision.answers); setDirty(false);
+    setD(detail); setDirty(false);
+    // A currency field that starts as the firm's currency is filled in on a draft that does not have one yet.
+    const editable = ['DRAFT', 'AMENDMENT_DRAFT', 'RETURNED_FOR_AMENDMENT'].includes(detail.customer.status) && detail.revision.isCurrent;
+    const withDefault = editable ? withCurrencyDefaults(detail.revision.template.definition, detail.revision.answers, me.firmCurrency) : detail.revision.answers;
+    setAnswers(withDefault);
+    if (withDefault !== detail.revision.answers) setDirty(true);
     api('GET', `/firm/cdd/${detail.customer.id}/history`).then(setHistory).catch(() => setHistory([]));
-  }, []);
+  }, [me.firmCurrency]);
   const load = useCallback(() => {
     setError(null);
     api('GET', `/firm/cdd/${id}${revisionId ? `?revisionId=${revisionId}` : ''}`).then(apply).catch(setError);
@@ -101,23 +109,27 @@ export function CddDetail() {
       if (!saved) return;
       rowVersion = saved.customer.rowVersion;
     }
-    if (!window.confirm('Submit for approval? The submitted revision is frozen and cannot be edited.')) return;
+    if (!window.confirm('Warning: Submit for approval?\n\nThe submitted revision is frozen and cannot be edited.')) return;
     const r = await run(() => api('POST', `${base}/submit`, { expectedRowVersion: rowVersion, comment: submitComment.trim() }), 'Submitted for approval.');
     if (r) setSubmitComment('');
   };
   const attach = async (e: FormEvent) => {
     e.preventDefault();
-    const file = fileRef.current?.files?.[0];
-    if (!file) return;
+    if (picked.length === 0) return;
     if (dirty && !(await saveDraft())) return;
     const form = new FormData();
     form.set('categoryId', upload.categoryId);
-    if (upload.docType) form.set('docType', upload.docType);
-    if (upload.partyRef) form.set('partyRef', upload.partyRef);
-    if (upload.documentDate) form.set('documentDate', upload.documentDate);
-    form.set('file', file);
-    const r = await run(() => api('POST', `${base}/documents`, form), 'Document attached.');
-    if (r && fileRef.current) { fileRef.current.value = ''; setUpload({ categoryId: '', docType: '', partyRef: '', documentDate: '' }); }
+    for (const f of picked) form.append('files', f);
+    const r = await run(() => api('POST', `${base}/documents`, form), picked.length === 1 ? 'Document attached.' : `${picked.length} documents attached.`);
+    if (r) { if (fileRef.current) fileRef.current.value = ''; setPicked([]); setUpload({ categoryId: '' }); }
+  };
+  const choose = (list: FileList | null) => {
+    const files = Array.from(list ?? []);
+    const limit = meta.upload.maxBytes;
+    if (files.length > MAX_FILES) { setError(new Error(`At most ${MAX_FILES} files can be uploaded at a time. Choose fewer files.`)); if (fileRef.current) fileRef.current.value = ''; setPicked([]); return; }
+    const big = files.find((f) => f.size > limit);
+    if (big) { setError(new Error(`"${big.name}" is larger than ${kb(limit)}. Each file may be at most ${kb(limit)}.`)); if (fileRef.current) fileRef.current.value = ''; setPicked([]); return; }
+    setError(null); setPicked(files);
   };
   const typesOf = (cid: string) => meta.docCategories?.find((x) => x.id === cid)?.types ?? [];
   const typeLabel = (cid: string, t: string | null) => (t ? typesOf(cid).find((x) => x.id === t)?.label ?? t : '');
@@ -259,18 +271,12 @@ export function CddDetail() {
       {c.status === 'REJECTED' && <div className="notice bad">This record was rejected. Rejection is final: it cannot be edited or resubmitted. A new CDD record must be created if the customer is reconsidered.</div>}
       {c.status === 'APPROVED' && rev.isCurrent && <div className="notice ok">Approved and read-only. Changes require an amendment, which creates a new revision for re-approval.</div>}
       {p.selfApprovalBlocked && <div className="notice info">You submitted this record, so you cannot decide on it (maker-checker segregation).</div>}
-      {editing && (
-        <div className="notice warn">
-          <b>Privacy notice.</b> This is a prototype for synthetic test data. Do not enter real personal data or attach real identity documents.
-          Form values are stored in the application database on the machine running this system.
-        </div>
-      )}
 
       <div className="cols">
         <div>
           <div className="card">
             <FormRenderer definition={def} answers={editing ? answers : rev.answers} readOnly={!editing} errors={fieldErrors} countries={meta.countries}
-              documents={d.documents} hints={hints} onChange={(a) => { setAnswers(a); setDirty(true); setMsg(''); }} />
+              documents={d.documents} hints={hints} firmCurrency={me.firmCurrency} onChange={(a) => { setAnswers(a); setDirty(true); setMsg(''); }} />
           </div>
 
           <div className="card">
@@ -350,25 +356,14 @@ export function CddDetail() {
             <div className="card side-actions">
               <h2>Actions</h2>
               <form onSubmit={attach}>
-                <h3 style={{ marginTop: 0 }}>Upload a document</h3>
+                <h3 style={{ marginTop: 0 }}>Upload documents</h3>
                 <label className="f">Category <span className="req">*</span>
-                  <select value={upload.categoryId} onChange={(e) => setUpload({ ...upload, categoryId: e.target.value, docType: '' })} required>
-                    <option value="">Select…</option>{categories.map((x) => <option key={x.id} value={x.id}>{x.label}{x.required ? ' (required)' : ''}</option>)}
+                  <select value={upload.categoryId} onChange={(e) => setUpload({ categoryId: e.target.value })} required>
+                    <option value="">Select…</option>{categories.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
                   </select></label>
-                {typesOf(upload.categoryId).length > 0 && (
-                  <label className="f" style={{ marginTop: 8 }}>Type of document <span className="req">*</span>
-                    <select value={upload.docType} onChange={(e) => setUpload({ ...upload, docType: e.target.value })} required>
-                      <option value="">Select…</option>{typesOf(upload.categoryId).map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
-                    </select></label>
-                )}
-                <label className="f" style={{ marginTop: 8 }}>Related party
-                  <select value={upload.partyRef} onChange={(e) => setUpload({ ...upload, partyRef: e.target.value })}>
-                    <option value="">The customer</option>{parties.map((x) => <option key={x.ref} value={x.ref}>{x.name}</option>)}
-                  </select></label>
-                <label className="f" style={{ marginTop: 8 }}>Document date<DateInput value={upload.documentDate} set={(v) => setUpload({ ...upload, documentDate: v })} noFuture /></label>
-                <input type="file" ref={fileRef} accept={meta.upload.extensions.join(',')} required style={{ marginTop: 8 }} onDragOver={(e) => e.preventDefault()} />
-                <div className="muted small" style={{ margin: '4px 0 8px' }}>{meta.upload.extensions.join(', ')} up to {kb(meta.upload.maxBytes)}. Not scanned for malware in this prototype.</div>
-                <button className="primary block">Upload</button>
+                <input type="file" ref={fileRef} multiple accept={meta.upload.extensions.join(',')} required style={{ marginTop: 10 }} onChange={(e) => choose(e.target.files)} />
+                <div className="muted small" style={{ margin: '6px 0 10px' }}>PDF, JPG, PNG, Word and Excel files. Up to {MAX_FILES} files at a time, {kb(meta.upload.maxBytes)} each.{picked.length > 0 ? ` ${picked.length} selected.` : ''}</div>
+                <button className="primary block" disabled={picked.length === 0 || !upload.categoryId}>{picked.length > 1 ? `Upload ${picked.length} documents` : 'Upload'}</button>
               </form>
               <ul className="doclist" aria-label="Documents uploaded">
                 {d.documents.map((doc: any) => (

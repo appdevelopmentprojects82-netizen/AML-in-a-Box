@@ -17,6 +17,8 @@ interface Props {
   documents?: DocRef[];
   /** Notes about values filled in from documents, keyed "section.field": how sure the reader was and what to check. */
   hints?: Record<string, { confidence: number; warnings: string[]; source: string; verified: boolean }>;
+  /** Currency of the country the firm is in; used for the US dollar equivalent. */
+  firmCurrency?: string | null;
 }
 
 // randomUUID needs a secure context (https or localhost); fall back for plain-http LAN use.
@@ -193,6 +195,29 @@ function Input({ f, value, set, countries, docs }: { f: FieldDef; value: any; se
   }
 }
 
+/** Currencies with a fixed rate to the US dollar (units of the currency per 1 US dollar). Other currencies have no equivalent shown rather than a guessed one. */
+const FIXED_PER_USD: Record<string, number> = { USD: 1, AED: 3.6725, SAR: 3.75, QAR: 3.64, BHD: 0.376, OMR: 0.3845, JOD: 0.709 };
+export function usdEquivalentText(amount: number, currency: string | undefined, firmCurrency?: string | null): string | null {
+  if (!currency || currency === 'USD') return null;               // already in dollars
+  if (firmCurrency === 'USD') return null;                         // a firm in the US needs no equivalent
+  const rate = FIXED_PER_USD[currency];
+  if (!rate) return `No fixed US dollar rate is held for ${currency}`;
+  return `USD ${amountText(Math.round((amount / rate) * 100) / 100)} (at ${currency} ${rate} = USD 1)`;
+}
+
+/** Starts each currency field marked "firm currency" as the currency of the country the firm is in, where it is still empty. */
+export function withCurrencyDefaults(definition: TemplateDefinition, answers: Answers, firmCurrency?: string | null): Answers {
+  if (!firmCurrency) return answers;
+  let out = answers;
+  for (const s of definition.sections) {
+    if (s.repeatable) continue;
+    for (const f of s.fields) {
+      if (f.currencyDefault === 'FIRM' && !out[s.id]?.[f.id]) out = { ...out, [s.id]: { ...(out[s.id] ?? {}), [f.id]: firmCurrency } };
+    }
+  }
+  return out;
+}
+
 /** Fills in calculated totals (the sum of an amount over the entries of a repeatable section). The server works them out again on every save. */
 export function withTotals(definition: TemplateDefinition, answers: Answers): Answers {
   let out = answers;
@@ -201,6 +226,9 @@ export function withTotals(definition: TemplateDefinition, answers: Answers): An
       if (!f.sumOf || s.repeatable) continue;
       const rows: any[] = Array.isArray(answers[f.sumOf.sectionId]) ? answers[f.sumOf.sectionId] : [];
       const nums = rows.map((r) => r?.[f.sumOf!.fieldId]).filter((v) => typeof v === 'number') as number[];
+      const pl = f.sumOf.plus;
+      const plusRaw = pl ? answers[pl.sectionId]?.[pl.fieldId] : undefined;
+      if (pl && typeof plusRaw === 'number') nums.push(Math.round(plusRaw * pl.times * 100) / 100);
       const total = nums.length ? Math.round(nums.reduce((a, b) => a + b * 100, 0)) / 100 : undefined;
       if ((out[s.id]?.[f.id] ?? undefined) !== total) {
         const sec = { ...(out[s.id] ?? {}) };
@@ -213,7 +241,7 @@ export function withTotals(definition: TemplateDefinition, answers: Answers): An
 }
 
 /** Renders any published template definition. Nothing about the fields is hard-coded here. */
-export function FormRenderer({ definition, answers, onChange: rawChange, readOnly, errors = {}, countries, documents = [], hints = {} }: Props) {
+export function FormRenderer({ definition, answers, onChange: rawChange, readOnly, errors = {}, countries, documents = [], hints = {}, firmCurrency }: Props) {
   const onChange = rawChange ? (a: Answers) => rawChange(withTotals(definition, a)) : undefined;
   const fieldsOf = (s: SectionDef, item: any) => s.fields.filter((f) => (!f.deprecated || (readOnly && !isEmpty(item?.[f.id]))) && isShown(f, item));
 
@@ -226,7 +254,9 @@ export function FormRenderer({ definition, answers, onChange: rawChange, readOnl
       return (
         <dl className="ro">
           {fields.map((f) => [<dt key={`${f.id}-t`}>{f.label}</dt>,
-            <dd key={`${f.id}-d`}>{f.currencyFieldId && !isEmpty(item?.[f.id]) ? `${item?.[f.currencyFieldId] ?? ''} ${display(f, item?.[f.id], documents)}`.trim() : display(f, item?.[f.id], documents)}</dd>])}
+            <dd key={`${f.id}-d`}>{f.currencyFieldId && !isEmpty(item?.[f.id]) ? `${item?.[f.currencyFieldId] ?? ''} ${display(f, item?.[f.id], documents)}`.trim()
+              : f.currencyFrom && !isEmpty(item?.[f.id]) ? `${answers[f.currencyFrom.sectionId]?.[f.currencyFrom.fieldId] ?? ''} ${display(f, item?.[f.id], documents)}`.trim() : display(f, item?.[f.id], documents)}
+              {f.usdEquivalent && typeof item?.[f.id] === 'number' && (() => { const u = usdEquivalentText(item[f.id], answers[f.currencyFrom?.sectionId ?? '']?.[f.currencyFrom?.fieldId ?? ''] ?? item?.[f.currencyFieldId ?? ''], firmCurrency); return u ? <div className="muted small">{u}</div> : null; })()}</dd>])}
         </dl>
       );
     }
@@ -250,7 +280,14 @@ export function FormRenderer({ definition, answers, onChange: rawChange, readOnl
                       ? <div className="computed">{typeof item?.[f.id] === 'number' ? amountText(item[f.id]) : '0.00'}</div>
                       : <Input f={f} value={item?.[f.id]} set={(v) => setItem({ ...item, [f.id]: v })} countries={countries} docs={documents} />}
                   </div>
+                ) : f.sumOf ? (
+                  <div className="computed">{typeof item?.[f.id] === 'number' ? amountText(item[f.id]) : '0.00'}</div>
                 ) : <Input f={f} value={item?.[f.id]} set={(v) => setItem({ ...item, [f.id]: v })} countries={countries} docs={documents} />}
+                {f.usdEquivalent && (() => {
+                  const cur = f.currencyFrom ? answers[f.currencyFrom.sectionId]?.[f.currencyFrom.fieldId] : item?.[f.currencyFieldId ?? ''];
+                  const u = typeof item?.[f.id] === 'number' ? usdEquivalentText(item[f.id], cur, firmCurrency) : null;
+                  return u ? <div className="usdnote">{u}</div> : null;
+                })()}
               </label>
               {err && <div className="err">{err}</div>}
               {hint && (

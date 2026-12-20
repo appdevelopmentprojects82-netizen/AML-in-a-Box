@@ -50,7 +50,7 @@ export function buildCddPdf(input: CddPdfInput): Promise<Buffer> {
   });
 
   const doc = new PDFDocument({ size: 'A4', margins: { top: 56, bottom: 56, left: 50, right: 50 }, bufferPages: true,
-    info: { Title: `CDD record ${input.customer.customerNumber}`, Creator: 'AML-in-a-Box prototype' } });
+    info: { Title: `CDD record ${input.customer.customerNumber}`, Creator: 'Kestrel Intelligence' } });
   const chunks: Buffer[] = [];
   doc.on('data', (c: Buffer) => chunks.push(c));
   const done = new Promise<Buffer>((resolve, reject) => { doc.on('end', () => resolve(Buffer.concat(chunks))); doc.on('error', reject); });
@@ -71,8 +71,6 @@ export function buildCddPdf(input: CddPdfInput): Promise<Buffer> {
   const { customer: c, revision: r } = input;
   doc.font('Helvetica-Bold').fontSize(16).text('Customer Due Diligence record', { width });
   doc.font('Helvetica').fontSize(10).fillColor('#444').text(t(input.firmName), { width });
-  doc.moveDown(0.3).fontSize(8).fillColor('#a04000')
-    .text('Prototype output for testing with synthetic data. Not legally reviewed. This is not a regulatory filing.', { width });
   doc.fillColor('#000');
 
   heading('Record');

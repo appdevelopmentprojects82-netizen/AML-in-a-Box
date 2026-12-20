@@ -76,7 +76,11 @@ export interface FieldDef {
   /** Show (and require) this field only when another field of the same section has this value. For a yes/no field use "true" or "false". */
   showIf?: { fieldId: string; equals: string };
   /** An amount field that is calculated, never typed: the total of one amount field over all entries of a repeatable section. The server recomputes it on every save. */
-  sumOf?: { sectionId: string; fieldId: string };
+  sumOf?: { sectionId: string; fieldId: string; plus?: { sectionId: string; fieldId: string; times: number } };
+  /** amount fields: shows the amount in US dollars under it (for the currencies with a fixed rate to the dollar). Display only. */
+  usdEquivalent?: boolean;
+  /** currency fields: starts as the currency of the country the firm is in. */
+  currencyDefault?: 'FIRM';
   /** repeatable-section amount fields: shows the currency chosen in a currency field of another section, beside the label. Display only. */
   currencyFrom?: { sectionId: string; fieldId: string };
 }
@@ -231,8 +235,17 @@ export function normalizeDefinition(input: unknown): { definition: TemplateDefin
         if (ref === undefined || ref === null) continue;
         if (!isObj(ref) || typeof ref.sectionId !== 'string' || !ID_RE.test(ref.sectionId) || typeof ref.fieldId !== 'string' || !ID_RE.test(ref.fieldId)) errors.push(`${fw}: ${key} is not valid`);
         else if (type !== 'number' || field.format !== 'amount') errors.push(`${fw}: ${key} needs an amount field`);
-        else field[key] = { sectionId: ref.sectionId, fieldId: ref.fieldId };
+        else {
+          field[key] = { sectionId: ref.sectionId, fieldId: ref.fieldId };
+          const pl = key === 'sumOf' ? ref.plus : undefined;
+          if (pl !== undefined && pl !== null) {
+            if (!isObj(pl) || typeof pl.sectionId !== 'string' || !ID_RE.test(pl.sectionId) || typeof pl.fieldId !== 'string' || !ID_RE.test(pl.fieldId) || typeof pl.times !== 'number' || !(pl.times > 0 && pl.times <= 1000)) errors.push(`${fw}: the amount added to the total is not valid`);
+            else field.sumOf!.plus = { sectionId: pl.sectionId, fieldId: pl.fieldId, times: pl.times };
+          }
+        }
       }
+      if (f.usdEquivalent === true) { if (type === 'number' && field.format === 'amount') field.usdEquivalent = true; else errors.push(`${fw}: only an amount field can show a US dollar equivalent`); }
+      if (f.currencyDefault === 'FIRM') { if (type === 'currency') field.currencyDefault = 'FIRM'; else errors.push(`${fw}: only a currency field can start as the firm's currency`); }
       if (f.showIf !== undefined && f.showIf !== null) {
         const si = f.showIf as any;
         if (!isObj(si) || typeof si.fieldId !== 'string' || !ID_RE.test(si.fieldId) || typeof si.equals !== 'string' || si.equals.length > 60 || si.fieldId === fid) errors.push(`${fw}: the "show only when" condition is not valid`);
@@ -255,6 +268,12 @@ export function normalizeDefinition(input: unknown): { definition: TemplateDefin
         const t = definition.sections.find((x) => x.id === f.sumOf!.sectionId);
         const tf = t?.fields.find((x) => x.id === f.sumOf!.fieldId);
         if (!t || !t.repeatable || !tf || tf.type !== 'number' || tf.format !== 'amount' || sec.repeatable) errors.push(`Section "${sec.title}", field "${f.label}": a calculated total must add up an amount field of a repeatable section`);
+        const pl = f.sumOf.plus;
+        if (pl) {
+          const pt = definition.sections.find((x) => x.id === pl.sectionId);
+          const pf = pt?.fields.find((x) => x.id === pl.fieldId);
+          if (!pt || pt.repeatable || !pf || pf.type !== 'number' || pf.format !== 'amount') errors.push(`Section "${sec.title}", field "${f.label}": the amount added to the total must be an amount field of an ordinary section`);
+        }
       }
       if (f.currencyFrom) {
         const t = definition.sections.find((x) => x.id === f.currencyFrom!.sectionId);
@@ -434,6 +453,9 @@ export function validateAnswers(
       if (!f.sumOf || s.repeatable) continue;
       const rows = Array.isArray(clean[f.sumOf.sectionId]) ? (clean[f.sumOf.sectionId] as Record<string, unknown>[]) : [];
       const nums = rows.map((r) => r[f.sumOf!.fieldId]).filter((v): v is number => typeof v === 'number');
+      const pl = f.sumOf.plus;
+      const plusRaw = pl ? (clean[pl.sectionId] as Record<string, unknown> | undefined)?.[pl.fieldId] : undefined;
+      if (pl && typeof plusRaw === 'number') nums.push(Math.round(plusRaw * pl.times * 100) / 100);
       const sec = clean[s.id] as Record<string, unknown>;
       if (nums.length) sec[f.id] = Math.round(nums.reduce((a, b) => a + b * 100, 0)) / 100; else delete sec[f.id];
     }

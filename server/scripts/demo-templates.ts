@@ -1,20 +1,14 @@
 import type { FieldDef, TemplateDefinition } from '../src/modules/m01-cdd/template.ts';
 
 /**
- * SYNTHETIC DEMO TEMPLATES, shipped with the owner's explicit permission (docs/DECISIONS.md, D-04).
- * They exist to exercise the form builder and workflow. They are NOT a regulator-certified or
- * legally reviewed CDD questionnaire and must be replaced before any real use.
- *
- * Version 2 (platform 0.8): the business sector is chosen from a list and shows its own questions; the dealing is described by
- * payment mode, currency, amount, origin bank and origin country; documents are uploaded by category and type; fields carry
- * data roles so they can be filled from uploaded documents and found in the 360 Database; the extra checks are mandatory.
+ * The standard CDD forms for an individual and for a company. They are the starting point for a firm: the Master Configurer can
+ * change them in the form builder, and every change is published as a new version (records keep the version they were filled in on).
  */
 
 const PURPOSE_HELP = 'In plain words: why they came to the firm, what they want to buy, sell or arrange, roughly how often, and how they will pay. '
   + 'For example: buying one apartment to live in, paid from savings.';
 
 const incomeSources = [
-  { value: 'salary', label: 'Salary / employment' },
   { value: 'business', label: 'Business income' },
   { value: 'investment', label: 'Investments' },
   { value: 'inheritance', label: 'Inheritance / gift' },
@@ -35,7 +29,7 @@ const businessSector = (): FieldDef[] => {
   const sel = (id: string, label: string, sector: string, options: [string, string][]): FieldDef => ({
     id, label, type: 'select', required: true, showIf: { fieldId: 'business_sector', equals: sector }, options: options.map(([value, l]) => ({ value, label: l })) });
   return [
-    { id: 'business_sector', label: 'Which line of business is this dealing in?', type: 'select', required: true,
+    { id: 'business_sector', label: 'Reason for onboarding', type: 'select', required: true,
       help: 'The questions below change with your choice.', options: [
         { value: 'real_estate', label: 'Real estate' }, { value: 'dpms', label: 'Dealers in precious metals and stones (DPMS)' },
         { value: 'lawyer', label: 'Lawyers and legal professionals' }, { value: 'accountant', label: 'Accountants and auditors' } ] },
@@ -53,7 +47,6 @@ const dealing = (): FieldDef[] => [
     { value: 'bank_transfer', label: 'Bank transfer' }, { value: 'cheque', label: 'Cheque' }, { value: 'card', label: 'Card' },
     { value: 'cash', label: 'Cash' }, { value: 'virtual_asset', label: 'Virtual asset (crypto)' }, { value: 'other', label: 'Other' } ] },
   { id: 'currency', label: 'Currency of the payment', type: 'currency', required: true, riskRole: 'CURRENCY' },
-  { id: 'deal_value', label: 'Value of this dealing (in the currency above)', type: 'number', required: false, min: 0, format: 'amount' },
   { id: 'origin_bank', label: 'Name of the bank the money comes from', type: 'text', required: false, maxLength: 120, riskRole: 'ORIGIN_BANK',
     help: 'Leave empty if there is no bank (for example cash). The bank is checked against the list of sanctioned banks.' },
   { id: 'origin_country', label: 'Country the money comes from', type: 'country', required: false, riskRole: 'ORIGIN_COUNTRY' },
@@ -69,17 +62,15 @@ const riskQuestions = (pepLabel: string): FieldDef[] => [
   { id: 'pep_declared', label: pepLabel, type: 'yesno', required: true, riskRole: 'PEP', help: 'Self-declaration recorded by the maker.' },
 ];
 
-const docCategories = (incorporationRequired: boolean) => [
-  { id: 'identity', label: 'Identity Documents', required: true },
-  { id: 'incorporation', label: 'Company Incorporation Documents', required: incorporationRequired },
-  { id: 'financial', label: 'Financial Statements', required: false },
-  { id: 'visit_reports', label: 'Client Visit Call Reports', required: false },
-  { id: 'misc', label: 'Miscellaneous', required: false },
+/** A document belongs to the customer or to a related party. At least one customer document is needed to submit. */
+const docCategories = () => [
+  { id: 'customer', label: 'Customer', required: true },
+  { id: 'related_party', label: 'Related Party', required: false },
 ];
 
 export const DEMO_INDIVIDUAL: TemplateDefinition = {
   sections: [
-    { id: 'business', title: 'Line of business', repeatable: false, fields: businessSector() },
+    { id: 'business', title: 'Reason for onboarding', repeatable: false, fields: businessSector() },
     {
       id: 'identity', title: 'Personal details', repeatable: false,
       fields: [
@@ -109,9 +100,10 @@ export const DEMO_INDIVIDUAL: TemplateDefinition = {
         { id: 'employer', label: 'Employer / business name', type: 'text', required: false },
         { id: 'nature_of_business', label: 'Nature of business (for self-employed)', type: 'longtext', required: true, showIf: { fieldId: 'income_type', equals: 'self_employed' },
           help: 'What the business does, who its customers are and how long it has been running.' },
-        { id: 'annual_income_currency', label: 'Currency of income and wealth', type: 'currency', required: true },
-        { id: 'annual_income', label: 'Annual income (total of the sources listed in the next section)', type: 'number', required: false, min: 0, format: 'amount', currencyFieldId: 'annual_income_currency',
-          sumOf: { sectionId: 'income_sources', fieldId: 'income_amount' }, help: 'Calculated for you. Add each source of income in the next section.' },
+        { id: 'annual_income_currency', label: 'Currency of income and wealth', type: 'currency', required: true, currencyDefault: 'FIRM',
+          help: 'Starts as the currency of the country your firm is in. Change it if the customer earns in another currency.' },
+        { id: 'monthly_salary', label: 'Monthly salary', type: 'number', required: false, min: 0, format: 'amount', currencyFieldId: 'annual_income_currency',
+          help: 'Leave empty if the customer has no salary. Other income goes under "Additional sources of income".' },
         { id: 'estimated_wealth', label: 'Estimated wealth', type: 'number', required: true, min: 0, format: 'amount', currencyFieldId: 'annual_income_currency',
           help: 'The customer\'s total wealth: savings, property, investments and business interests, less debts. Your best estimate, in the currency chosen above.' },
         { id: 'source_of_wealth', label: 'Source of wealth', type: 'longtext', required: true,
@@ -121,10 +113,19 @@ export const DEMO_INDIVIDUAL: TemplateDefinition = {
       ],
     },
     {
-      id: 'income_sources', title: 'Annual income: sources', repeatable: true, minItems: 1, maxItems: 12,
+      id: 'income_sources', title: 'Additional sources of income', repeatable: true, minItems: 0, maxItems: 12,
       fields: [
         { id: 'income_source', label: 'Source of income', type: 'select', required: true, options: incomeSources },
         { id: 'income_amount', label: 'Annual amount', type: 'number', required: true, min: 0, format: 'amount', currencyFrom: { sectionId: 'funds', fieldId: 'annual_income_currency' } },
+      ],
+    },
+    {
+      id: 'income_total', title: 'Annual income', repeatable: false,
+      fields: [
+        { id: 'annual_income', label: 'Annual income (monthly salary x 12, plus the additional sources)', type: 'number', required: false, min: 0, format: 'amount', usdEquivalent: true,
+          currencyFrom: { sectionId: 'funds', fieldId: 'annual_income_currency' },
+          sumOf: { sectionId: 'income_sources', fieldId: 'income_amount', plus: { sectionId: 'funds', fieldId: 'monthly_salary', times: 12 } },
+          help: 'Calculated for you.' },
       ],
     },
     {
@@ -136,12 +137,12 @@ export const DEMO_INDIVIDUAL: TemplateDefinition = {
     },
     { id: 'risk_questions', title: 'Risk questions (answer for the risk assessment)', repeatable: false, fields: riskQuestions('Customer declares being a politically exposed person') },
   ],
-  documentCategories: docCategories(false),
+  documentCategories: docCategories(),
 };
 
 export const DEMO_COMPANY: TemplateDefinition = {
   sections: [
-    { id: 'business', title: 'Line of business', repeatable: false, fields: businessSector() },
+    { id: 'business', title: 'Reason for onboarding', repeatable: false, fields: businessSector() },
     {
       id: 'company', title: 'Company details', repeatable: false,
       fields: [
@@ -189,5 +190,5 @@ export const DEMO_COMPANY: TemplateDefinition = {
       ],
     },
   ],
-  documentCategories: docCategories(true),
+  documentCategories: docCategories(),
 };

@@ -59,8 +59,7 @@ function Login({ onDone }: { onDone: () => Promise<void> }) {
     <div className="login-wrap"><div className="login">
       <div className="card">
         <div className="logo"><Mark size={44} /><div><div className="brand__name" style={{ fontSize: 16 }}>KESTREL INTELLIGENCE</div><div className="brand__tagline">Smart AML &amp; governance</div></div></div>
-        <p className="muted">Master Configurer and firm sign-in</p>
-        <div className="notice warn">Synthetic test data only. Do not enter real customer information.</div>
+        <p className="muted">Sign in</p>
         <ErrorNote error={error} />
         <form onSubmit={submit}>
           <label className="f">E-mail<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" required /></label>
@@ -68,9 +67,13 @@ function Login({ onDone }: { onDone: () => Promise<void> }) {
           <button className="primary" style={{ marginTop: 14, width: '100%' }}>Sign in</button>
         </form>
       </div>
+      <PoweredBy />
     </div></div>
   );
 }
+
+/** Small footnote shown at the bottom of every screen. */
+export function PoweredBy() { return <div className="powered">Powered by Kestrel Intelligence © 2027</div>; }
 
 function ChangePassword({ forced }: { forced?: boolean }) {
   const { reload } = useSession();
@@ -115,7 +118,6 @@ function ModulePlaceholder() {
     <div className="card placeholder">
       <div className="big">🚧</div>
       <h1>{m.name}</h1><div className="muted small">{m.id}</div>
-      <p><span className="badge NOT_IMPLEMENTED">NOT IMPLEMENTED</span></p>
       <h2 style={{ marginTop: 16 }}>Under development</h2>
       <p className="muted" style={{ maxWidth: 560, margin: '0 auto' }}>
         {m.description} This tab exists for interface testing only. The module has no functionality, performs no checks
@@ -228,6 +230,7 @@ function Shell({ children }: { children: ReactNode }) {
           </div>
         </header>
         <main className="content">{children}</main>
+        <PoweredBy />
       </div>
     </div>
   );
@@ -257,7 +260,7 @@ export function App() {
   const session: Session = { ...state, reload, logout };
   const { me } = state;
   if (me.mustChangePassword) {
-    return <Ctx.Provider value={session}><div className="login"><ChangePassword forced /></div></Ctx.Provider>;
+    return <Ctx.Provider value={session}><div className="login"><ChangePassword forced /><PoweredBy /></div></Ctx.Provider>;
   }
   const home = '/home';
   return (

@@ -1,7 +1,7 @@
 /**
  * AI connector. One narrow door to the language model, used by the document reader, the auto-fill of CDD forms and the
  * adverse-media check. Today it calls the Anthropic Messages API with a key kept in the server environment
- * (ANTHROPIC_API_KEY), or Google Gemini with GEMINI_API_KEY (AI_PROVIDER=gemini; has a free tier, for testing with synthetic data). The key is never sent to the browser and never stored in the database.
+ * (ANTHROPIC_API_KEY), or Google Gemini with GEMINI_API_KEY (AI_PROVIDER=gemini). The key is never sent to the browser and never stored in the database.
  *
  * When the organisation moves to AWS the same interface can be served by Amazon Bedrock: only `callModel` changes.
  * Bedrock is NOT IMPLEMENTED here.
@@ -47,7 +47,7 @@ export function aiStatus(): { configured: boolean; provider: string; model: stri
     configured, provider: p === 'gemini' ? 'Google Gemini API' : 'Anthropic Claude API', model,
     note: configured
       ? (p === 'gemini'
-          ? 'AI is connected (Google Gemini). Everything it produces is a suggestion that a person must check. Use synthetic test data only: free-tier inputs may be used by Google to improve its products.'
+          ? 'AI is connected (Google Gemini). Everything it produces is a suggestion that a person must check.'
           : 'AI is connected. Everything it produces is a suggestion that a person must check.')
       : `AI is NOT CONFIGURED: set ${p === 'gemini' ? 'GEMINI_API_KEY' : 'ANTHROPIC_API_KEY'} in the server environment (.env). Until then document reading, auto-fill and adverse-media search are unavailable.`,
   };

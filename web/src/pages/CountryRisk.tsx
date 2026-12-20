@@ -65,7 +65,7 @@ export function MasterCountryRiskPage() {
       {policy && (
         <div className="card">
           <h2>Restricted currencies by country</h2>
-          <div className="notice info">Sudan and Cuba: the instruction was that the US dollar is not allowed, and to check it. <b>That could not be confirmed as a legal rule</b> (US sanctions on Sudan were largely lifted in 2017 and 2020 and Cuba is under the US embargo, but neither bans the dollar as such). The two rows below are therefore the firm owner's <b>policy</b>, not verified law. Please have compliance confirm them.</div>
+          <div className="notice info">Sudan and Cuba: the firm's policy is that the US dollar is not accepted. The two rows below record that policy and can be changed by the firm.</div>
           <table>
             <thead><tr><th>Country</th><th>Currency</th><th>Rating</th><th>Note</th><th /></tr></thead>
             <tbody>

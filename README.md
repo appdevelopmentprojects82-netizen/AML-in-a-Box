@@ -48,7 +48,7 @@ Use two browser profiles (or one normal and one private window) to be maker and 
 
 ## Demo walkthrough
 
-1. **Master**: Organizations → *Demo Realty LLC (SYNTHETIC)* → *Open form builder* → add a field → *Publish new version*.
+1. **Master**: Organizations → *Horizon Realty LLC* → *Open form builder* → add a field → *Publish new version*.
 2. **Maker**: *+ New individual CDD* → fill the form → attach an *Identity document* and a *Proof of address* → *Submit for approval*
    (try submitting early to see validation).
 3. **Checker**: *My approval tasks* → open the record → *View* a document → type a comment → *Return for amendment*.

@@ -9,7 +9,7 @@ import { activeRoute } from '../../platform/master.routes.ts';
 import { ensureRiskRoute } from '../../platform/routing.ts';
 import { HttpError, bad, conflict, currentUser, forbidden, int, notFound, oneOf, str, tenantOf } from '../../platform/http.ts';
 import type { AuthUser, Deps } from '../../platform/http.ts';
-import { MAX_UPLOAD_BYTES, detectFileType, docTypesOf, isInlineViewable, safeFileName } from './documents.ts';
+import { MAX_FILES_PER_UPLOAD, MAX_UPLOAD_BYTES, detectFileType, docTypesOf, isInlineViewable, safeFileName } from './documents.ts';
 import { aiStatus } from '../../platform/ai.ts';
 import { READABLE, extractFile, mergeDocuments } from '../m16-docreader/extract.ts';
 import { suggestFromExtraction } from './autofill.ts';
@@ -35,7 +35,7 @@ const has = (u: AuthUser, roles: string[]) => u.roles.some((r) => roles.includes
 export function cddRoutes(deps: Deps): Router {
   const { db, store } = deps;
   const r = Router();
-  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 10 } });
+  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_UPLOAD_BYTES, files: MAX_FILES_PER_UPLOAD, fields: 10 } });
 
   r.use((_req, res, next) => {
     if (!has(currentUser(res), CDD_ROLES)) throw forbidden('Your account has no CDD role');
@@ -375,24 +375,25 @@ export function cddRoutes(deps: Deps): Router {
 
   // ---- documents ----------------------------------------------------------------------------
 
-  const single = (req: Request, res: Response, next: NextFunction) =>
-    upload.single('file')(req, res, (err: unknown) => {
+  const many = (req: Request, res: Response, next: NextFunction) =>
+    upload.fields([{ name: 'files', maxCount: MAX_FILES_PER_UPLOAD }, { name: 'file', maxCount: 1 }])(req, res, (err: unknown) => {
       if (err instanceof multer.MulterError) {
         return next(err.code === 'LIMIT_FILE_SIZE'
-          ? new HttpError(413, 'FILE_TOO_LARGE', `Files may be at most ${MAX_UPLOAD_BYTES / 1024 / 1024} MB`)
-          : bad('Upload could not be processed'));
+          ? new HttpError(413, 'FILE_TOO_LARGE', `Each file may be at most ${MAX_UPLOAD_BYTES / 1024 / 1024} MB`)
+          : err.code === 'LIMIT_UNEXPECTED_FILE' || err.code === 'LIMIT_FILE_COUNT'
+            ? bad(`At most ${MAX_FILES_PER_UPLOAD} files can be uploaded at a time`)
+            : bad('Upload could not be processed'));
       }
       next(err);
     });
 
-  r.post('/:id/documents', single, (req, res) => {
+  // One or more files (at most 10 at a time, 10 MB each) go in together under the same category; all are attached or none is.
+  r.post('/:id/documents', many, (req, res) => {
     const user = currentUser(res);
-    const file = req.file;
-    if (!file) throw bad('Choose a file to attach');
-    // Browsers send non-ASCII multipart names as latin1 bytes.
-    const fileName = safeFileName(Buffer.from(file.originalname, 'latin1').toString('utf8'));
-    const type = detectFileType(fileName, file.buffer);
-    if (!type) throw new HttpError(415, 'FILE_TYPE_NOT_ALLOWED', 'Only PDF, JPG, PNG, DOCX and XLSX files are accepted, and the content must match the extension');
+    const sent = req.files as Record<string, Express.Multer.File[]> | undefined;
+    const files = [...(sent?.files ?? []), ...(sent?.file ?? [])];
+    if (files.length === 0) throw bad('Choose at least one file to attach');
+    if (files.length > MAX_FILES_PER_UPLOAD) throw bad(`At most ${MAX_FILES_PER_UPLOAD} files can be uploaded at a time`);
     const categoryId = str(req.body?.categoryId, 'categoryId', { max: 50 });
     const types = docTypesOf(categoryId);
     let docType: string | null = null;
@@ -406,7 +407,15 @@ export function cddRoutes(deps: Deps): Router {
       documentDate = str(req.body.documentDate, 'documentDate', { max: 10 });
       if (!/^\d{4}-\d{2}-\d{2}$/.test(documentDate) || Number.isNaN(Date.parse(documentDate))) throw bad('documentDate must be YYYY-MM-DD');
     }
-    let key: string | null = null;
+    // Every file is checked before anything is saved.
+    const checked = files.map((file) => {
+      // Browsers send non-ASCII multipart names as latin1 bytes.
+      const fileName = safeFileName(Buffer.from(file.originalname, 'latin1').toString('utf8'));
+      const type = detectFileType(fileName, file.buffer);
+      if (!type) throw new HttpError(415, 'FILE_TYPE_NOT_ALLOWED', `"${fileName}" cannot be accepted. Only PDF, JPG, PNG, Word (DOC, DOCX) and Excel (XLS, XLSX) files are allowed, and the content must match the extension`);
+      return { file, fileName, type };
+    });
+    const keys: string[] = [];
     try {
       tx(db, () => {
         const c = loadCustomer(res, String(req.params.id));
@@ -418,20 +427,22 @@ export function cddRoutes(deps: Deps): Router {
           const items = JSON.parse(rev.answers)[sectionId];
           if (!Array.isArray(items) || !items.some((i: any) => i._id === itemId)) throw bad('The selected related party does not exist; save the form first');
         }
-        if (one(db, 'SELECT COUNT(*) AS n FROM cdd_revision_documents WHERE revision_id = ?', rev.id).n >= 100) throw bad('At most 100 documents per record');
-        key = store.put(c.org_id, file.buffer);
-        const id = newId();
-        const sha = crypto.createHash('sha256').update(file.buffer).digest('hex');
-        run(db, `INSERT INTO cdd_documents (id, org_id, customer_id, category_id, doc_type, party_ref, document_date, original_name, mime_type, size_bytes, sha256, storage_mode, storage_key, uploaded_by, uploaded_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          id, c.org_id, c.id, categoryId, docType, partyRef, documentDate, fileName, type.mime, file.size, sha, store.mode, key, user.id, now());
-        run(db, 'INSERT INTO cdd_revision_documents (revision_id, document_id) VALUES (?, ?)', rev.id, id);
+        for (const { file, fileName, type } of checked) {
+          const key = store.put(c.org_id, file.buffer);
+          keys.push(key);
+          const id = newId();
+          const sha = crypto.createHash('sha256').update(file.buffer).digest('hex');
+          run(db, `INSERT INTO cdd_documents (id, org_id, customer_id, category_id, doc_type, party_ref, document_date, original_name, mime_type, size_bytes, sha256, storage_mode, storage_key, uploaded_by, uploaded_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            id, c.org_id, c.id, categoryId, docType, partyRef, documentDate, fileName, type.mime, file.size, sha, store.mode, key, user.id, now());
+          run(db, 'INSERT INTO cdd_revision_documents (revision_id, document_id) VALUES (?, ?)', rev.id, id);
+          // No file name in the audit event (it may contain personal data).
+          cddAudit(user, 'CDD_DOCUMENT_ATTACHED', c.id, { documentId: id, revisionNo: rev.revision_no, categoryId, docType, sizeBytes: file.size, sha256: sha, storageMode: store.mode });
+        }
         run(db, 'UPDATE cdd_customers SET row_version = row_version + 1, updated_at = ? WHERE id = ?', now(), c.id);
-        // No file name in the audit event (it may contain personal data).
-        cddAudit(user, 'CDD_DOCUMENT_ATTACHED', c.id, { documentId: id, revisionNo: rev.revision_no, categoryId, docType, sizeBytes: file.size, sha256: sha, storageMode: store.mode });
       });
     } catch (e) {
-      if (key) store.remove(key);
+      for (const k of keys) store.remove(k);
       throw e;
     }
     res.status(201).json(detail(res, String(req.params.id)));
@@ -448,7 +459,10 @@ export function cddRoutes(deps: Deps): Router {
     const rev = revisionById(c.current_revision_id);
     if (rev.maker_id !== user.id || !['DRAFT', 'AMENDMENT_DRAFT', 'RETURNED_FOR_AMENDMENT'].includes(c.status)) throw conflict('NOT_EDITABLE', 'The record cannot be edited, so it cannot be filled in');
     const wanted = Array.isArray(req.body?.documentIds) ? new Set(req.body.documentIds.map(String)) : null;
-    const docs = revisionDocs(rev.id).filter((d) => ['identity', 'incorporation', 'identity_document', 'trade_licence', 'constitutional_documents', 'related_party_id', 'ownership_evidence'].includes(d.category_id)
+    const def0 = definitionOf(rev.template_version_id);
+    const companyForm = def0.sections.some((x) => x.fields.some((f) => f.dataRole === 'COMPANY_NAME'));
+    // On an individual's form only the customer's own documents fill the form; a related party's papers are for the record only.
+    const docs = revisionDocs(rev.id).filter((d) => (companyForm || d.category_id !== 'related_party') && ['customer', 'related_party', 'identity', 'incorporation', 'identity_document', 'trade_licence', 'constitutional_documents', 'related_party_id', 'ownership_evidence'].includes(d.category_id)
       && (!wanted || wanted.has(d.id)) && READABLE[path.extname(d.original_name).toLowerCase()] && store.isAvailable(d.storage_key, d.size_bytes));
     if (docs.length === 0) throw bad('Attach an identity or company document (PDF, JPG or PNG) first');
     const extracted = [];

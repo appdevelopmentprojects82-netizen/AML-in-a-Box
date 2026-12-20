@@ -102,7 +102,6 @@ export async function buildSarDocx(d: SarData, firmName: string): Promise<Buffer
   const children: (Paragraph | Table)[] = [
     new Paragraph({ alignment: AlignmentType.LEFT, children: [new TextRun({ text: d.report.type === 'STR' ? 'Suspicious Transaction Report (STR)' : 'Suspicious Activity Report (SAR)', bold: true, size: 36, color: '14233B' })] }),
     para(`${firmName}  |  goAML-style working draft  |  Reference ${d.report.reference}`, { color: '566277' }),
-    para('Working draft prepared in AML-in-a-Box (prototype, synthetic data). It is not the goAML XML file and has not been sent to the FIU. Fields left blank need the Compliance Officer\'s own judgement or information.', { italics: true, color: 'A04000' }),
     h('1. Report'),
     kv([['Report type', d.report.type === 'STR' ? 'STR - Suspicious Transaction Report' : 'SAR - Suspicious Activity Report'], ['Reference', d.report.reference], ['Report date', dmy(d.report.reportDate)], ['Priority / urgency', d.report.priority], ['Previous report reference (if any)', d.report.previousReference]]),
     h('2. Reporting entity'),
@@ -132,7 +131,7 @@ export async function buildSarDocx(d: SarData, firmName: string): Promise<Buffer
     h('10. Sign-off'),
     kv([['Prepared by', d.signOff.preparedBy], ['Prepared on', dmy(d.signOff.preparedOn)], ['Approved by', d.signOff.approvedBy], ['Approved on', dmy(d.signOff.approvedOn)]]),
   ];
-  const doc = new Document({ creator: 'AML-in-a-Box prototype', title: `${d.report.type} ${d.report.reference}`, sections: [{ properties: { page: { margin: { top: 900, bottom: 900, left: 900, right: 900 } } }, children }] });
+  const doc = new Document({ creator: 'Kestrel Intelligence', title: `${d.report.type} ${d.report.reference}`, sections: [{ properties: { page: { margin: { top: 900, bottom: 900, left: 900, right: 900 } } }, children }] });
   return Packer.toBuffer(doc);
 }
 

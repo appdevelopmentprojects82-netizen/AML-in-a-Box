@@ -24,7 +24,7 @@ export function ListStatus({ lists, jobs }: { lists: any[]; jobs?: any[] }) {
           {lists.map((l) => (
             <tr key={l.source}>
               <td><b>{SOURCE_TEXT[l.source] ?? l.name}</b><div className="muted small">{l.automaticRefresh ? 'Checked automatically every hour from the official site' : 'Not loaded automatically'}</div></td>
-              <td>{l.loaded ? <span className="badge ACTIVE">Loaded</span> : <span className="badge NOT_IMPLEMENTED">NOT LOADED</span>}</td>
+              <td>{l.loaded ? <span className="badge ACTIVE">Loaded</span> : <span className="badge NOT_IMPLEMENTED">Not loaded</span>}</td>
               <td>{l.loaded ? l.entryCount : '—'}</td>
               <td className="nowrap">{l.sourceGeneratedAt ? fmt(l.sourceGeneratedAt) : '—'}</td>
               <td className="nowrap">{l.fetchedAt ? fmt(l.fetchedAt) : '—'}</td>
@@ -155,7 +155,7 @@ export function ScreeningResult({ d, canDecide, onChanged }: { d: any; canDecide
 }
 
 function AdverseMedia({ m }: { m: any }) {
-  const badge = m.status === 'NOT_CONFIGURED' ? <span className="badge NOT_IMPLEMENTED">NOT PERFORMED</span> : m.status === 'FAILED' ? <span className="badge REJECTED">FAILED</span>
+  const badge = m.status === 'NOT_CONFIGURED' ? <span className="badge NOT_IMPLEMENTED">Not performed</span> : m.status === 'FAILED' ? <span className="badge REJECTED">FAILED</span>
     : m.status === 'CLEAR' ? <span className="badge ACTIVE">No Match Found</span> : <span className="badge REJECTED">{m.findings.length} adverse finding{m.findings.length === 1 ? '' : 's'}</span>;
   return (
     <Collapse title="Public-domain adverse media screening" badge={badge}>

@@ -8,7 +8,7 @@ import { createTemplate, publishTemplate } from '../src/modules/m01-cdd/template
 import { DEMO_COMPANY, DEMO_INDIVIDUAL } from './demo-templates.ts';
 import { CREDENTIALS_FILE, DATA_DIR, ensureMaster, recordCredential } from './lib.ts';
 
-const ORG_NAME = 'Demo Realty LLC';
+const ORG_NAME = 'Horizon Realty LLC';
 // Test logins chosen by the owner. One shared password for every demo account (synthetic data only; never reuse it anywhere real).
 const DEMO_PASSWORD = 'password';
 
@@ -48,8 +48,8 @@ if (existingOrg) {
     // Owner-approved route (D-05): one level; any Checker or Compliance Officer other than the maker.
     saveRoute(db, master, orgId, [{ roles: ['CDD_CHECKER', 'COMPLIANCE_OFFICER'] }]);
     for (const [type, name, def] of [
-      ['INDIVIDUAL', 'Individual customer (SYNTHETIC DEMO template)', DEMO_INDIVIDUAL],
-      ['COMPANY', 'Company customer (SYNTHETIC DEMO template)', DEMO_COMPANY],
+      ['INDIVIDUAL', 'Individual customer', DEMO_INDIVIDUAL],
+      ['COMPANY', 'Company customer', DEMO_COMPANY],
     ] as const) {
       const { definition, errors } = normalizeDefinition(def);
       if (errors.length) throw new Error(`Demo template invalid: ${errors.join('; ')}`);

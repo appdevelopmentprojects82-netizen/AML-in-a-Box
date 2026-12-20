@@ -16,7 +16,7 @@ const { app, db, store, archive } = createApp({
 });
 
 const server = app.listen(port, host, () => {
-  console.log(`AML-in-a-Box prototype (SYNTHETIC DATA ONLY) listening on http://${host}:${port}`);
+  console.log(`Kestrel Intelligence listening on http://${host}:${port}`);
   console.log(`Database:  ${path.join(dataDir, 'aml.db')}`);
   console.log(`Documents: ${store.describe()}`);
   console.log(`Archive:   ${archive.describe()}`);

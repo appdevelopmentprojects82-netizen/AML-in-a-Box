@@ -66,7 +66,7 @@ export const defaultFetch: Fetcher = async (startUrl) => {
   const signal = AbortSignal.timeout(120_000);
   let url = startUrl;
   for (let hop = 0; hop < 10; hop++) {
-    const headers: Record<string, string> = { 'user-agent': 'AML-in-a-Box-prototype', accept: 'application/xml,text/xml,text/csv,*/*' };
+    const headers: Record<string, string> = { 'user-agent': 'Kestrel-Intelligence', accept: 'application/xml,text/xml,text/csv,*/*' };
     if (jar.size) headers.cookie = [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
     const res = await fetch(url, { redirect: 'manual', signal, headers });
     for (const c of res.headers.getSetCookie?.() ?? []) {

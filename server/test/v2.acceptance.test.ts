@@ -39,7 +39,7 @@ const answersFor = (name: string, over: Record<string, any> = {}) => ({
     passport_issue_date: '2020-01-01', passport_expiry_date: '2030-01-01', national_id_number: '784-1985-1234567-1', email: `${name.split(' ')[0].toLowerCase()}@example.test`,
     phone: '+971 50 000 0001', address_line1: 'Synthetic Street 1', city: 'Dubai', address_country: 'AE' },
   funds: { occupation: 'Engineer', income_type: 'salaried', annual_income_currency: 'AED', estimated_wealth: 1000000, source_of_wealth: 'Savings from salary' },
-  income_sources: [{ _id: 'inc1', income_source: 'salary', income_amount: 120000 }],
+  income_sources: [{ _id: 'inc1', income_source: 'business', income_amount: 120000 }],
   relationship: { purpose: 'Buy a flat to live in', payment_mode: 'bank_transfer', currency: 'AED', sanctioned_region: false },
   risk_questions: { sanctioned_flows: false, adverse_news: false, cash_use: false, pep_declared: false },
   ...over,
@@ -51,7 +51,7 @@ async function createCase(m: User, name: string, over: Record<string, any> = {},
   const id = created.body.customer.id as string;
   let d = await m.client.req('PATCH', `/firm/cdd/${id}/draft`, { answers: answersFor(name, over), expectedRowVersion: created.body.customer.rowVersion });
   assert.equal(d.status, 200, JSON.stringify(d.body));
-  d = await m.client.upload(`/firm/cdd/${id}/documents`, { categoryId: 'identity', docType: 'passport' }, 'passport.pdf', PDF);
+  d = await m.client.upload(`/firm/cdd/${id}/documents`, { categoryId: 'customer' }, 'passport.pdf', PDF);
   assert.equal(d.status, 201, JSON.stringify(d.body));
   let revisionId = '';
   if (submit) {
@@ -94,7 +94,7 @@ test('V01 The CDD form: sector questions follow the sector, extra checks are man
   one1 = await createCase(maker, 'Anna Testperson');
   const d = (await officer.client.get(`/firm/cdd/${one1.id}`)).body;
   assert.equal(d.revision.answers.identity.national_id_number, '784198512345671', 'dashes are removed');
-  assert.equal(d.revision.answers.funds.annual_income, 120000, 'the annual income is the total of the listed sources, worked out by the server');
+  assert.equal(d.revision.answers.income_total.annual_income, 120000, 'the annual income is the total of the listed sources, worked out by the server');
   assert.equal(d.revision.answers.funds.other_source_of_income, undefined, 'the free-text other income field no longer exists');
   assert.equal(d.revision.answers.edd, undefined, 'the extra-checks section no longer exists: its question is Source of wealth, under Occupation and source of funds');
 
@@ -102,7 +102,7 @@ test('V01 The CDD form: sector questions follow the sector, extra checks are man
     const c = await maker.client.post('/firm/cdd', { customerType: 'INDIVIDUAL' });
     const s = await maker.client.req('PATCH', `/firm/cdd/${c.body.customer.id}/draft`, { answers: answersFor('Missing Mina', over), expectedRowVersion: c.body.customer.rowVersion });
     if (s.status !== 200) return s;
-    const up = await maker.client.upload(`/firm/cdd/${c.body.customer.id}/documents`, { categoryId: 'identity', docType: 'passport' }, 'p.pdf', PDF);
+    const up = await maker.client.upload(`/firm/cdd/${c.body.customer.id}/documents`, { categoryId: 'customer' }, 'p.pdf', PDF);
     return maker.client.post(`/firm/cdd/${c.body.customer.id}/submit`, { expectedRowVersion: up.body.customer.rowVersion });
   };
   const noWealth = await miss({ funds: { occupation: 'Engineer', income_type: 'salaried', annual_income_currency: 'AED', estimated_wealth: 1000000 } });
@@ -122,25 +122,22 @@ test('V01 The CDD form: sector questions follow the sector, extra checks are man
   assert.equal((await miss({ business: { business_sector: 'banker' } })).status, 422, 'the sector must be one of the four');
 });
 
-test('V02 Documents are uploaded by category and type', async () => {
+test('V02 Documents are uploaded under Customer or Related Party, several at a time, in the allowed formats only', async () => {
   const c = await maker.client.post('/firm/cdd', { customerType: 'INDIVIDUAL' });
   const url = `/firm/cdd/${c.body.customer.id}/documents`;
-  assert.equal((await maker.client.upload(url, { categoryId: 'identity' }, 'a.pdf', PDF)).status, 400, 'type required');
-  assert.equal((await maker.client.upload(url, { categoryId: 'identity', docType: 'trade_license' }, 'a.pdf', PDF)).status, 400, 'a trade licence is not an identity document');
-  const ok = await maker.client.upload(url, { categoryId: 'incorporation', docType: 'moa_aoa' }, 'moa.pdf', PDF);
+  assert.equal((await maker.client.upload(url, { categoryId: 'identity' }, 'a.pdf', PDF)).status, 400, 'the older categories are no longer offered');
+  const ok = await maker.client.upload(url, { categoryId: 'related_party' }, 'partner.pdf', PDF);
   assert.equal(ok.status, 201);
   const docs = (await maker.client.get(`/firm/cdd/${c.body.customer.id}`)).body.documents;
-  assert.deepEqual(docs.map((x: any) => [x.categoryId, x.docType]), [['incorporation', 'moa_aoa']]);
+  assert.deepEqual(docs.map((x: any) => [x.categoryId, x.docType]), [['related_party', null]]);
   const meta = (await maker.client.get('/meta')).body;
-  assert.deepEqual(meta.docCategories.map((x: any) => x.label), ['Identity Documents', 'Company Incorporation Documents', 'Financial Statements', 'Client Visit Call Reports', 'Miscellaneous']);
-  assert.deepEqual(meta.docCategories[0].types.map((x: any) => x.label), ['Passport', 'Emirates ID', 'National ID', 'Residence Visa', 'Work Permit', 'Green Card']);
-  assert.deepEqual(meta.docCategories[1].types.map((x: any) => x.label), ['Trade License', 'Certificate of Incorporation', 'Certificate of Incumbency', 'Good Standing Certificate', 'MoA & AoA']);
+  assert.deepEqual(meta.docCategories.filter((x: any) => !x.legacy).map((x: any) => x.label), ['Customer', 'Related Party']);
 });
 
 test('V03 Auto-fill from documents: suggestions only, checked by code, never saved by themselves; needs AI to be configured', async () => {
   const c = await maker.client.post('/firm/cdd', { customerType: 'INDIVIDUAL' });
   const id = c.body.customer.id;
-  await maker.client.upload(`/firm/cdd/${id}/documents`, { categoryId: 'identity', docType: 'passport' }, 'passport.pdf', PDF);
+  await maker.client.upload(`/firm/cdd/${id}/documents`, { categoryId: 'customer' }, 'passport.pdf', PDF);
   setAiClientForTests(async () => ({ model: 'fake', searched: false, text: JSON.stringify({
     documentType: 'passport',
     fields: {
@@ -155,7 +152,7 @@ test('V03 Auto-fill from documents: suggestions only, checked by code, never sav
   assert.equal(by('full_name').value, 'ANNA TESTPERSON');
   assert.equal(by('passport_number').value, 'X1234567');
   assert.equal(by('nationality').value, 'GB', 'a country name becomes a country code');
-  assert.equal(by('national_id_number').value, '784198512345671', 'no dashes');
+  assert.equal(by('national_id_number'), undefined, 'a passport never supplies a national ID number');
   assert.ok(by('passport_expiry_date').warnings.some((w: string) => /not after the issue date|expired/.test(w)), 'a bad date is flagged');
   assert.ok(by('passport_expiry_date').confidence <= 0.5);
   const saved = (await maker.client.get(`/firm/cdd/${id}`)).body.revision.answers;
@@ -336,11 +333,11 @@ test('V10 360 Database: search by name, passport, national ID (with or without d
   assert.equal(prof.status, 200);
   assert.equal(prof.body.identity.data.PASSPORT_NUMBER, 'P7654321');
   assert.equal(prof.body.documents.length, 1);
-  assert.equal(prof.body.documents[0].docType, 'passport');
+  assert.equal(prof.body.documents[0].categoryId, 'customer');
   // Documents come grouped by category, newest first; the archive is no longer part of the profile.
   assert.equal(prof.body.documentGroups.length, 1);
-  assert.equal(prof.body.documentGroups[0].label, 'Identity Documents');
-  assert.equal(prof.body.documentGroups[0].documents[0].typeLabel, 'Passport');
+  assert.equal(prof.body.documentGroups[0].label, 'Customer');
+  assert.equal(prof.body.documentGroups[0].documents[0].typeLabel, null);
   assert.equal(prof.body.documentGroups[0].documents[0].available, true);
   assert.equal('archive' in prof.body, false);
   assert.equal((await maker2.client.get(`/firm/db360/customers/${ben.id}`)).status, 404);
@@ -384,7 +381,7 @@ test('V11 goAML SAR / STR: client search fills the form, human fields stay empty
   const names = Object.keys(pz.files);
   const root = `${c.number} - Sara Subject/`;
   assert.ok(names.includes(`${root}${sar.body.reference}.docx`), names.join(', '));
-  assert.ok(names.some((n) => n.startsWith(`${root}documents/Identity Documents/`) && n.endsWith('passport.pdf')), 'the customer documents are in the folder');
+  assert.ok(names.some((n) => n.startsWith(`${root}documents/Customer/`) && n.endsWith('passport.pdf')), 'the customer documents are in the folder');
   assert.equal((await auditor.client.get(`/firm/sar/${sar.body.id}`)).status, 200);
   assert.equal((await auditor.client.req('PUT', `/firm/sar/${sar.body.id}`, { data: d })).status, 403);
   assert.equal((await officerB.client.get(`/firm/sar/${sar.body.id}`)).status, 404);
@@ -399,7 +396,7 @@ test('V12 Rejected onboarding records are archived like approved ones, and every
   assert.equal((await officer.client.post(`/firm/cdd/${c.id}/reject`, { revisionId: c.revisionId, comment: 'Documents do not match' })).status, 200);
   const items = (await officer.client.get(`/firm/archive/items?q=${c.number}`)).body;
   assert.equal(items.total, 1, JSON.stringify(items));
-  assert.equal(items.items[0].classId, 'PASSPORT', 'the document type decides the class');
+  assert.equal(items.items[0].classId, 'OTHER', 'a document uploaded under Customer is archived as an ordinary record');
   assert.equal(items.items[0].retentionYears, 100);
   const runs = (await officer.client.get('/firm/archive/runs')).body;
   assert.equal(runs[0].trigger, 'AUTO_ON_REJECTION');

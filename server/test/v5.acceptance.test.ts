@@ -159,10 +159,10 @@ test('Z01 CDD forms: phone is stored as +code number, the address is split with 
 
 test('Z02 a draft cannot be saved with sources of income that are not amounts, and the total ignores whatever was typed', async () => {
   const c = await maker.client.post('/firm/cdd', { customerType: 'INDIVIDUAL' });
-  const first = await maker.client.req('PATCH', `/firm/cdd/${c.body.customer.id}/draft`, { answers: { funds: { annual_income_currency: 'USD', annual_income: 999 },
+  const first = await maker.client.req('PATCH', `/firm/cdd/${c.body.customer.id}/draft`, { answers: { funds: { annual_income_currency: 'USD', monthly_salary: 1000 }, income_total: { annual_income: 999 },
     income_sources: [{ _id: 'a', income_source: 'business', income_amount: 250000 }, { _id: 'b', income_source: 'inheritance', income_amount: 50000.25 }] }, expectedRowVersion: c.body.customer.rowVersion });
   assert.equal(first.status, 200, JSON.stringify(first.body));
-  assert.equal(first.body.revision.answers.funds.annual_income, 300000.25);
+  assert.equal(first.body.revision.answers.income_total.annual_income, 312000.25, 'monthly salary x 12 plus the sources');
   const bad = await maker.client.req('PATCH', `/firm/cdd/${c.body.customer.id}/draft`, { answers: { income_sources: [{ _id: 'a', income_source: 'lottery', income_amount: 5 }] }, expectedRowVersion: first.body.customer.rowVersion });
   assert.equal(bad.status, 422, 'a source that is not in the list is refused');
 });

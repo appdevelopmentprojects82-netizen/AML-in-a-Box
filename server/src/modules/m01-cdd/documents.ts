@@ -61,12 +61,17 @@ export class LocalFolderStore implements DocumentStore {
 }
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+/** Files accepted in one upload. There is no limit on how many a record can hold in total. */
+export const MAX_FILES_PER_UPLOAD = 10;
 
 const ZIP = [0x50, 0x4b, 0x03, 0x04];
+const OLE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]; // older Word (.doc) and Excel (.xls) files
 const ALLOWED: { ext: string[]; mime: string; magic: number[]; inline: boolean }[] = [
   { ext: ['.pdf'], mime: 'application/pdf', magic: [0x25, 0x50, 0x44, 0x46], inline: true },
   { ext: ['.jpg', '.jpeg'], mime: 'image/jpeg', magic: [0xff, 0xd8, 0xff], inline: true },
   { ext: ['.png'], mime: 'image/png', magic: [0x89, 0x50, 0x4e, 0x47], inline: true },
+  { ext: ['.doc'], mime: 'application/msword', magic: OLE, inline: false },
+  { ext: ['.xls'], mime: 'application/vnd.ms-excel', magic: OLE, inline: false },
   { ext: ['.docx'], mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', magic: ZIP, inline: false },
   { ext: ['.xlsx'], mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', magic: ZIP, inline: false },
 ];
@@ -89,20 +94,23 @@ export function safeFileName(name: string): string {
 }
 
 /**
- * Document categories and what each can hold. A document is uploaded by choosing a category and then its type.
- * (Older forms use other category ids; for those the document type is optional.)
+ * Document categories. A document belongs either to the customer or to a related party. (Records filled in on older forms use the
+ * older category ids, which are kept here only so their documents still show a proper name; they are no longer offered.)
  */
-export const DOC_CATEGORIES: { id: string; label: string; types: { id: string; label: string }[] }[] = [
-  { id: 'identity', label: 'Identity Documents', types: [
+export const DOC_CATEGORIES: { id: string; label: string; types: { id: string; label: string }[]; legacy?: boolean }[] = [
+  { id: 'customer', label: 'Customer', types: [] },
+  { id: 'related_party', label: 'Related Party', types: [] },
+  { id: 'identity', label: 'Identity Documents', legacy: true, types: [
     { id: 'passport', label: 'Passport' }, { id: 'emirates_id', label: 'Emirates ID' }, { id: 'national_id', label: 'National ID' },
     { id: 'residence_visa', label: 'Residence Visa' }, { id: 'work_permit', label: 'Work Permit' }, { id: 'green_card', label: 'Green Card' } ] },
-  { id: 'incorporation', label: 'Company Incorporation Documents', types: [
+  { id: 'incorporation', label: 'Company Incorporation Documents', legacy: true, types: [
     { id: 'trade_license', label: 'Trade License' }, { id: 'certificate_of_incorporation', label: 'Certificate of Incorporation' },
     { id: 'certificate_of_incumbency', label: 'Certificate of Incumbency' }, { id: 'good_standing_certificate', label: 'Good Standing Certificate' }, { id: 'moa_aoa', label: 'MoA & AoA' } ] },
-  { id: 'financial', label: 'Financial Statements', types: [
+  { id: 'financial', label: 'Financial Statements', legacy: true, types: [
     { id: 'bank_statement', label: 'Bank statement' }, { id: 'investment_portfolio', label: 'Investment portfolio' }, { id: 'shares_holding', label: 'Shares holding position' },
     { id: 'company_financials', label: 'Company financials' }, { id: 'other_financial', label: 'Other financial statement' } ] },
-  { id: 'visit_reports', label: 'Client Visit Call Reports', types: [{ id: 'client_visit_report', label: 'Client visit report' }, { id: 'call_report', label: 'Call report' }] },
-  { id: 'misc', label: 'Miscellaneous', types: [{ id: 'other', label: 'Other document' }] },
+  { id: 'visit_reports', label: 'Client Visit Call Reports', legacy: true, types: [{ id: 'client_visit_report', label: 'Client visit report' }, { id: 'call_report', label: 'Call report' }] },
+  { id: 'misc', label: 'Miscellaneous', legacy: true, types: [{ id: 'other', label: 'Other document' }] },
 ];
-export const docTypesOf = (categoryId: string) => DOC_CATEGORIES.find((c) => c.id === categoryId)?.types ?? null;
+/** The types a category must be uploaded with, or null when it has none (the document is simply uploaded under the category). */
+export const docTypesOf = (categoryId: string) => { const t = DOC_CATEGORIES.find((c) => c.id === categoryId)?.types; return t && t.length ? t : null; };

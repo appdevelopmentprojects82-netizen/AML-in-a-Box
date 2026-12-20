@@ -48,7 +48,7 @@ const answersFor = (name: string) => ({
   business: { business_sector: 'real_estate', re_transaction: 'purchase', re_property_type: 'residential' },
   identity: { full_name: name, date_of_birth: '1985-03-12', nationality: 'GB', country_of_residence: 'AE', address_line1: 'Synthetic Street 1', city: 'Dubai', address_country: 'AE' },
   funds: { occupation: 'Engineer', income_type: 'salaried', annual_income_currency: 'AED', estimated_wealth: 1000000, source_of_wealth: 'Savings from salary' },
-  income_sources: [{ _id: 'inc1', income_source: 'salary', income_amount: 120000 }],
+  income_sources: [{ _id: 'inc1', income_source: 'business', income_amount: 120000 }],
   relationship: { purpose: 'Buy a flat', payment_mode: 'bank_transfer', currency: 'AED', sanctioned_region: false },
   risk_questions: { sanctioned_flows: false, adverse_news: false, cash_use: false, pep_declared: false },
 });
@@ -61,7 +61,7 @@ async function draft(m: User, name: string) {
 }
 async function approvedCustomer(name: string) {
   const c = await draft(maker, name);
-  const files = await maker.client.upload(`/firm/cdd/${c.id}/documents`, { categoryId: 'identity', docType: 'passport' }, 'passport.pdf', PDF);
+  const files = await maker.client.upload(`/firm/cdd/${c.id}/documents`, { categoryId: 'customer' }, 'passport.pdf', PDF);
   assert.equal(files.status, 201, JSON.stringify(files.body));
   const sub = await maker.client.post(`/firm/cdd/${c.id}/submit`, { expectedRowVersion: files.body.customer.rowVersion });
   assert.equal(sub.status, 200, JSON.stringify(sub.body));
@@ -77,7 +77,7 @@ test('X01 A maker can delete an unfinished draft for good; a submitted case cann
   const d = await draft(maker, 'Delete Me Draft');
   assert.match(d.number, /^\d{2}1\d{4}$/);
   assert.equal(d.number.slice(0, 2), String(new Date().getUTCFullYear()).slice(-2));
-  const up = await maker.client.upload(`/firm/cdd/${d.id}/documents`, { categoryId: 'identity', docType: 'passport' }, 'passport.pdf', PDF);
+  const up = await maker.client.upload(`/firm/cdd/${d.id}/documents`, { categoryId: 'customer' }, 'passport.pdf', PDF);
   assert.equal(up.status, 201);
   const detail = (await maker.client.get(`/firm/cdd/${d.id}`)).body;
   assert.equal(detail.permissions.canDelete, true);
@@ -88,7 +88,7 @@ test('X01 A maker can delete an unfinished draft for good; a submitted case cann
   assert.ok(all(app.db, "SELECT 1 FROM audit_events WHERE action = 'CDD_DRAFT_DELETED'").length >= 1);
   // A submitted case is protected.
   const s = await draft(maker, 'Submitted Case');
-  const f = await maker.client.upload(`/firm/cdd/${s.id}/documents`, { categoryId: 'identity', docType: 'passport' }, 'passport.pdf', PDF);
+  const f = await maker.client.upload(`/firm/cdd/${s.id}/documents`, { categoryId: 'customer' }, 'passport.pdf', PDF);
   assert.equal((await maker.client.post(`/firm/cdd/${s.id}/submit`, { expectedRowVersion: f.body.customer.rowVersion })).status, 200);
   assert.equal((await maker.client.req('DELETE', `/firm/cdd/${s.id}`)).status, 409);
   const next = await draft(maker, 'Next Case');
@@ -296,7 +296,7 @@ test('X06 GoAML export: the Word file is the original template filled in (repeat
   const zipRes = await maker.client.get(`/firm/goaml/${reportId}/package.zip`);
   assert.equal(zipRes.status, 200);
   const names = Object.keys((await JSZip.loadAsync(zipRes.body)).files);
-  assert.ok(names.some((n) => n.endsWith('.docx')) && names.some((n) => n.endsWith('.pdf')) && names.some((n) => n.includes('documents/Identity Documents/')), names.join('\n'));
+  assert.ok(names.some((n) => n.endsWith('.docx')) && names.some((n) => n.endsWith('.pdf')) && names.some((n) => n.includes('documents/Customer/')), names.join('\n'));
   assert.ok(all(app.db, "SELECT 1 FROM audit_events WHERE action = 'GOAML_EXPORTED_WORD'").length >= 3);
   assert.equal(all(app.db, "SELECT 1 FROM audit_events WHERE details LIKE '%Mohammed%'").length, 0, 'no names in the audit log');
 });
@@ -305,7 +305,7 @@ test('X06b GoAML package: the maker ticks which customer documents go into the f
   const list = await maker.client.get(`/firm/goaml/${reportId}/documents`);
   assert.equal(list.status, 200);
   assert.ok(list.body.customerNumber);
-  assert.ok(list.body.documents.length >= 1 && list.body.documents[0].category === 'Identity Documents' && list.body.documents[0].available);
+  assert.ok(list.body.documents.length >= 1 && list.body.documents[0].category === 'Customer' && list.body.documents[0].available);
   const names = async (q: string) => Object.keys((await JSZip.loadAsync((await maker.client.get(`/firm/goaml/${reportId}/package.zip${q}`)).body)).files).filter((n) => n.includes('/documents/') && !n.endsWith('/'));
   const id = list.body.documents[0].id as string;
   assert.equal((await names(`?docs=${id}`)).length, 1, 'only the ticked document');

@@ -42,12 +42,10 @@ class Session {
 
 const login = async (email: string) => { const s = new Session(); return (await s.login(email)) ? s : null; };
 const stamp = { generatedBy: 'Sample data seeder', generatedAt: new Date().toISOString() };
-const SAMPLE = 'SAMPLE DOCUMENT - made-up content for demonstration only. Not a real policy, not legal advice.';
 
 async function samplePdf(title: string, subtitle: string, sections: [string, string][]): Promise<Buffer> {
-  const pdf = new Pdf(title, 'Sample document - demonstration only', stamp);
+  const pdf = new Pdf(title, 'Kestrel Intelligence', stamp);
   pdf.banner(title, subtitle);
-  pdf.note(SAMPLE);
   for (const [h, t] of sections) { pdf.heading(h); pdf.para(t); }
   return pdf.finish();
 }
@@ -64,8 +62,8 @@ try {
     const cats: { id: string; name: string; documents: unknown[] }[] = existing.body?.categories ?? [];
     const POLICIES: { category: string; versions: { title: string; file: string; sub: string; sections: [string, string][] }[] }[] = [
       { category: 'AML / CFT Policy', versions: [
-        { title: 'AML-CFT Policy v1.0 (Jan 2025)', file: 'AML-CFT-Policy-v1.0.pdf', sub: 'Version 1.0 - superseded', sections: [['Purpose', 'This sample policy sets out how the firm prevents money laundering and the financing of terrorism.'], ['Scope', 'It applies to all staff, to every customer and to every dealing carried out by the firm.']] },
-        { title: 'AML-CFT Policy v2.0 (Nov 2026)', file: 'AML-CFT-Policy-v2.0.pdf', sub: 'Version 2.0 - current', sections: [['Purpose', 'This sample policy sets out how the firm prevents money laundering, the financing of terrorism and the financing of weapons proliferation.'], ['Scope', 'It applies to all staff, to every customer and to every dealing carried out by the firm.'], ['Roles', 'The Compliance Officer owns this policy. The Business Head approves it each year. Every employee must follow it.'], ['Risk-based approach', 'Customers are rated Low, Medium, High or Restricted. The rating decides the level of due diligence and who approves the onboarding.']] },
+        { title: 'AML-CFT Policy v1.0 (Jan 2025)', file: 'AML-CFT-Policy-v1.0.pdf', sub: 'Version 1.0 - superseded', sections: [['Purpose', 'This policy sets out how the firm prevents money laundering and the financing of terrorism.'], ['Scope', 'It applies to all staff, to every customer and to every dealing carried out by the firm.']] },
+        { title: 'AML-CFT Policy v2.0 (Nov 2026)', file: 'AML-CFT-Policy-v2.0.pdf', sub: 'Version 2.0 - current', sections: [['Purpose', 'This policy sets out how the firm prevents money laundering, the financing of terrorism and the financing of weapons proliferation.'], ['Scope', 'It applies to all staff, to every customer and to every dealing carried out by the firm.'], ['Roles', 'The Compliance Officer owns this policy. The Business Head approves it each year. Every employee must follow it.'], ['Risk-based approach', 'Customers are rated Low, Medium, High or Restricted. The rating decides the level of due diligence and who approves the onboarding.']] },
       ] },
       { category: 'Customer Due Diligence Procedure', versions: [
         { title: 'CDD Procedure v1.0', file: 'CDD-Procedure-v1.0.pdf', sub: 'Version 1.0 - superseded', sections: [['Identify', 'Collect the passport and national ID of every individual customer and the trade licence of every company.']] },
@@ -137,39 +135,39 @@ try {
           email: 'zain.qureshi@example.com', phone: '+971501234567', address_line1: 'Apartment 1204, Marina Heights Tower', address_line2: 'Dubai Marina', city: 'Dubai', state: 'Dubai', address_country: 'AE',
         },
         funds: {
-          occupation: 'Sales Manager', income_type: 'salaried', employer: 'Gulf Trading Co LLC (sample employer)',
-          annual_income_currency: 'AED', annual_income: 420000, estimated_wealth: 1500000,
-          source_of_wealth: 'Savings built up from twelve years of salary in the UAE, plus the sale of a family plot of land in Lahore in 2021 (sample story).', expected_annual_activity: 1900000,
+          occupation: 'Sales Manager', income_type: 'salaried', employer: 'Gulf Trading Co LLC',
+          annual_income_currency: 'AED', monthly_salary: 32000, estimated_wealth: 1500000,
+          source_of_wealth: 'Savings built up from twelve years of salary in the UAE, plus the sale of a family plot of land in Lahore in 2021.', expected_annual_activity: 1900000,
         },
-        income_sources: [{ _id: 'inc-salary', income_source: 'salary', income_amount: 384000 }, { _id: 'inc-bonus', income_source: 'family_support', income_amount: 36000 }],
+        income_sources: [{ _id: 'inc-bonus', income_source: 'family_support', income_amount: 36000 }],
         relationship: {
           purpose: 'Buying a one-bedroom apartment in Dubai Marina to live in, paid by bank transfer from savings.', payment_mode: 'bank_transfer', currency: 'AED',
-          deal_value: 1850000, origin_bank: 'Emirates NBD', origin_country: 'AE', sanctioned_region: false,
+          origin_bank: 'Emirates NBD', origin_country: 'AE', sanctioned_region: false,
         },
         risk_questions: { sanctioned_flows: false, adverse_news: false, cash_use: false, pep_declared: false },
       };
       const saved = await maker.req('PATCH', `/firm/cdd/${id}/draft`, { answers, expectedRowVersion: created.body.customer.rowVersion });
       if (saved.status !== 200) throw new Error(`draft failed: ${JSON.stringify(saved.body)}`);
       const docs: [string, string, string, string, [string, string][]][] = [
-        ['identity', 'passport', 'Passport-Zain-Qureshi-SAMPLE.pdf', 'Passport (sample data page)', [['Surname / given names', 'QURESHI / ZAIN AHMED'], ['Nationality', 'PAKISTAN'], ['Date of birth', '12-Apr-1988'], ['Place of birth', 'LAHORE'], ['Passport number', 'AB1234567'], ['Date of issue', '15-Mar-2022'], ['Date of expiry', '14-Mar-2032']]],
-        ['identity', 'national_id', 'National-ID-Zain-Qureshi-SAMPLE.pdf', 'National identity card (sample)', [['Name', 'ZAIN AHMED QURESHI'], ['Identity number', '3520112345671'], ['Date of issue', '01-Jun-2021'], ['Date of expiry', '31-May-2031']]],
-        ['financial', 'bank_statement', 'Bank-Statement-Zain-Qureshi-SAMPLE.pdf', 'Bank statement (sample)', [['Account holder', 'ZAIN AHMED QURESHI'], ['Bank', 'Emirates NBD (sample)'], ['Period', '01-Sep-2026 to 30-Nov-2026'], ['Salary credits', 'AED 35,000 each month'], ['Closing balance', 'AED 612,400']]],
+        ['customer', '', 'Passport-Zain-Qureshi.pdf', 'Passport', [['Surname / given names', 'QURESHI / ZAIN AHMED'], ['Nationality', 'PAKISTAN'], ['Date of birth', '12-Apr-1988'], ['Place of birth', 'LAHORE'], ['Passport number', 'AB1234567'], ['Date of issue', '15-Mar-2022'], ['Date of expiry', '14-Mar-2032']]],
+        ['customer', '', 'National-ID-Zain-Qureshi.pdf', 'National identity card', [['Name', 'ZAIN AHMED QURESHI'], ['Identity number', '3520112345671'], ['Date of issue', '01-Jun-2021'], ['Date of expiry', '31-May-2031']]],
+        ['customer', '', 'Bank-Statement-Zain-Qureshi.pdf', 'Bank statement', [['Account holder', 'ZAIN AHMED QURESHI'], ['Bank', 'Emirates NBD'], ['Period', '01-Sep-2026 to 30-Nov-2026'], ['Salary credits', 'AED 35,000 each month'], ['Closing balance', 'AED 612,400']]],
       ];
       for (const [categoryId, docType, file, title, rows] of docs) {
-        const pdf = new Pdf(title, 'Sample document - demonstration only', stamp);
-        pdf.banner(title, 'Synthetic customer: Zain Ahmed Qureshi'); pdf.note(SAMPLE);
+        const pdf = new Pdf(title, 'Kestrel Intelligence', stamp);
+        pdf.banner(title, 'Zain Ahmed Qureshi');
         for (const [k, v] of rows) pdf.row(k, v);
         const r = await maker.upload(`/firm/cdd/${id}/documents`, { categoryId, docType }, file, await pdf.finish());
         if (r.status !== 201) throw new Error(`document failed: ${JSON.stringify(r.body)}`);
       }
       const d1 = await maker.req('GET', `/firm/cdd/${id}`);
-      const sub = await maker.req('POST', `/firm/cdd/${id}/submit`, { expectedRowVersion: d1.body.customer.rowVersion, comment: 'Sample customer for demonstration.' });
+      const sub = await maker.req('POST', `/firm/cdd/${id}/submit`, { expectedRowVersion: d1.body.customer.rowVersion, comment: 'Customer onboarding complete.' });
       if (sub.status !== 200) throw new Error(`submit failed: ${JSON.stringify(sub.body)}`);
       let status: string = sub.body.customer.status;
       for (const who of [checker, officer]) {
         if (status !== 'PENDING_APPROVAL') break;
         const cur = await who.req('GET', `/firm/cdd/${id}`);
-        const ap = await who.req('POST', `/firm/cdd/${id}/approve`, { revisionId: cur.body.revision.id, comment: 'Sample approval.' });
+        const ap = await who.req('POST', `/firm/cdd/${id}/approve`, { revisionId: cur.body.revision.id, comment: 'Approved.' });
         if (ap.status === 200) status = ap.body.customer.status;
       }
       const fin = await maker.req('GET', `/firm/cdd/${id}`);
