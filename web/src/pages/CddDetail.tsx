@@ -51,6 +51,8 @@ export function CddDetail() {
   const [fill, setFill] = useState<any>(null);
   const [screen, setScreen] = useState<any>(null);
   const [risk, setRisk] = useState<any>(null);
+  /** True when an answer was changed (or filled in by the screening) after the assessment shown was run. */
+  const [riskStale, setRiskStale] = useState(false);
   const [structure, setStructure] = useState<{ nodes: TreeNode[]; missing: string[] } | null>(null);
   const [busy, setBusy] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
@@ -198,6 +200,7 @@ export function CddDetail() {
         const next = { ...answers, [sec.id]: { ...(answers[sec.id] ?? {}), [fld.id]: st === 'POTENTIAL_ADVERSE' } };
         const saved = await run(() => api('PATCH', `${base}/draft`, { answers: next, expectedRowVersion: c.rowVersion }), `“${fld.label}” was filled in from the screening result: ${st === 'POTENTIAL_ADVERSE' ? 'Yes' : 'No'}. You can change it.`);
         if (!saved) setAnswers(next);
+        setRiskStale(true);
       }
     } catch (e) { fail(e); } finally { setBusy(''); }
   };
@@ -227,7 +230,7 @@ export function CddDetail() {
     try {
       if (dirty && !(await saveDraft())) return;
       const r = await api('POST', `/firm/risk/customers/${c.id}/assess`, {});
-      setRisk(r);
+      setRisk(r); setRiskStale(false);
       if (!r.created) setMsg('Nothing has changed since the last assessment, so the result below is the current one.');
     } catch (e) { fail(e); } finally { setBusy(''); }
   };
@@ -276,7 +279,7 @@ export function CddDetail() {
         <div>
           <div className="card">
             <FormRenderer definition={def} answers={editing ? answers : rev.answers} readOnly={!editing} errors={fieldErrors} countries={meta.countries}
-              documents={d.documents} hints={hints} firmCurrency={me.firmCurrency} onChange={(a) => { setAnswers(a); setDirty(true); setMsg(''); }} />
+              documents={d.documents} hints={hints} firmCurrency={me.firmCurrency} onChange={(a) => { setAnswers(a); setDirty(true); setMsg(''); setRiskStale(true); }} />
           </div>
 
           <div className="card">
@@ -333,7 +336,8 @@ export function CddDetail() {
               <h2>Risk assessment</h2>
               <p className="muted small">Rates this customer Low, Medium, High or Restricted from the answers on this page, the country risk table, payment mode, currency and the screening result. Before submission this is a preview; the official rating is made when the case is submitted.</p>
               <button className="primary" onClick={runRisk} disabled={busy === 'risk'}>{busy === 'risk' ? 'Assessing…' : 'Run Risk Assessment'}</button>
-              {risk && <div style={{ marginTop: 14 }}><AssessmentView a={risk} canAssess={false} /></div>}
+              {risk && riskStale && <div className="notice warn" style={{ marginTop: 14 }}>An answer has changed since this assessment was run, so the result below may be out of date. Run Risk Assessment again to refresh it.</div>}
+              {risk && <div style={{ marginTop: 14, opacity: riskStale ? 0.55 : 1 }}><AssessmentView a={risk} canAssess={false} /></div>}
             </div>
           )}
 
