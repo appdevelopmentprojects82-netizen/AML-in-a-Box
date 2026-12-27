@@ -52,9 +52,9 @@ export interface FieldDef {
   showInList?: boolean; deprecated?: boolean; noFuture?: boolean; format?: 'amount'; riskRole?: string;
   dataRole?: string; currencyFieldId?: string; showIf?: { fieldId: string; equals: string };
   sumOf?: { sectionId: string; fieldId: string; plus?: { sectionId: string; fieldId: string; times: number } }; currencyFrom?: { sectionId: string; fieldId: string };
-  usdEquivalent?: boolean; currencyDefault?: 'FIRM'; checkbox?: boolean; mustTick?: boolean; requiredUnless?: string;
+  usdEquivalent?: boolean; currencyDefault?: 'FIRM'; checkbox?: boolean; mustTick?: boolean; requiredUnless?: string; subsection?: string; beside?: string; onlyOne?: boolean;
 }
-export interface SectionDef { id: string; title: string; repeatable: boolean; minItems?: number; maxItems?: number; addLabel?: string; fields: FieldDef[] }
+export interface SectionDef { id: string; title: string; repeatable: boolean; minItems?: number; maxItems?: number; addLabel?: string; group?: string; fields: FieldDef[] }
 export interface DocCategoryDef { id: string; label: string; required: boolean; deprecated?: boolean }
 export interface TemplateDefinition { sections: SectionDef[]; documentCategories: DocCategoryDef[] }
 

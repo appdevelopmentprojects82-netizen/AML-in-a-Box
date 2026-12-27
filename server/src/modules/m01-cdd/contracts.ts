@@ -403,7 +403,9 @@ function identityOf(db: Db, c: any): CddIdentityV1 {
         continue;
       }
       if (s.fields.some((f: any) => f.dataRole === 'PHONE_NUMBER')) {
-        for (const item of Array.isArray(answers[s.id]) ? answers[s.id] : []) {
+        // The number ticked as primary comes first and is the one the rest of the system reads.
+        const entries = (Array.isArray(answers[s.id]) ? answers[s.id] : []).slice().sort((x: any, y: any) => Number(y?.phone_primary === true) - Number(x?.phone_primary === true));
+        for (const item of entries) {
           const code = roleOf(item, 'PHONE_CODE'); const num = roleOf(item, 'PHONE_NUMBER');
           if (typeof num === 'string' && num) { const full = `${typeof code === 'string' && code ? '+' + code : ''}${num}`; push(all_.phones, full); if (data.PHONE === undefined) data.PHONE = full; }
         }

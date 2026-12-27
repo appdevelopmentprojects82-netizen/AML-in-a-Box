@@ -47,7 +47,8 @@ export function CddDetail() {
   const [history, setHistory] = useState<any[] | null>(null);
   const [upload, setUpload] = useState({ categoryId: '' });
   const [picked, setPicked] = useState<File[]>([]);
-  const [hints, setHints] = useState<Record<string, { confidence: number; warnings: string[]; source: string; verified: boolean }>>({});
+  /** Where each value was read from, keyed by section / item id / field (so it survives a reload and a re-ordering of entries). */
+  const [sources, setSources] = useState<Record<string, { docIds: string[]; source: string; confidence: number; warnings: string[]; verified: boolean }>>({});
   const [fill, setFill] = useState<any>(null);
   const [screen, setScreen] = useState<any>(null);
   const [risk, setRisk] = useState<any>(null);
@@ -59,7 +60,7 @@ export function CddDetail() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const apply = useCallback((detail: any) => {
-    setD(detail); setDirty(false);
+    setD(detail); setDirty(false); setSources(detail.fieldSources ?? {});
     // A currency field that starts as the firm's currency is filled in on a draft that does not have one yet.
     const editable = ['DRAFT', 'AMENDMENT_DRAFT', 'RETURNED_FOR_AMENDMENT'].includes(detail.customer.status) && detail.revision.isCurrent;
     const withDefault = editable ? withCurrencyDefaults(detail.revision.template.definition, detail.revision.answers, me.firmCurrency) : detail.revision.answers;
@@ -96,6 +97,21 @@ export function CddDetail() {
   const base = `/firm/cdd/${c.id}`;
   const lastReturn = d.decisions.find((x: any) => x.decision === 'RETURN');
   const parties = partiesOf(def, answers);
+  /** The notes shown under filled fields, with the upload each value was read from ("Upload 1: passport.pdf"). Only for fields that still hold a value. */
+  const hints: Record<string, { confidence: number; warnings: string[]; source: string; verified: boolean }> = {};
+  for (const [key, v] of Object.entries(sources)) {
+    const m = /^(\w+)\[([^\]]+)\]\.(\w+)$/.exec(key);
+    let path = key; let value: unknown;
+    if (m) {
+      const list: any[] = Array.isArray(answers[m[1]]) ? answers[m[1]] : [];
+      const at = list.findIndex((it) => it?._id === m[2]);
+      if (at < 0) continue;
+      path = `${m[1]}[${at}].${m[3]}`; value = list[at]?.[m[3]];
+    } else { const m2 = /^(\w+)\.(\w+)$/.exec(key); value = m2 ? answers[m2[1]]?.[m2[2]] : undefined; }
+    if (value === undefined || value === null || value === '') continue;
+    const docsOf = (d.documents as any[]).filter((x) => v.docIds.includes(x.id));
+    hints[path] = { ...v, source: docsOf.length ? docsOf.map((x) => `${x.refLabel}: ${x.fileName}`).join(', ') : v.source };
+  }
   const categories = def.documentCategories.filter((x) => !x.deprecated);
   const catLabel = (cid: string) => def.documentCategories.find((x) => x.id === cid)?.label ?? cid;
   const partyName = (ref: string | null) => (ref ? partiesOf(def, rev.answers).find((x) => x.ref === ref)?.name ?? 'Removed party' : '—');
@@ -144,7 +160,8 @@ export function CddDetail() {
       if (dirty && !(await saveDraft())) return;
       const r = await api('POST', `${base}/autofill`, {});
       const next: Answers = JSON.parse(JSON.stringify(answers));
-      const newHints: typeof hints = {}; let filled = 0; let kept = 0;
+      type Hint = { confidence: number; warnings: string[]; source: string; verified: boolean };
+      const newHints: Record<string, Hint> = {}; let filled = 0; let kept = 0;
       for (const sg of r.suggestions) {
         const cur = next[sg.sectionId]?.[sg.fieldId];
         if (cur !== undefined && cur !== null && cur !== '') { kept++; continue; }
@@ -202,7 +219,16 @@ export function CddDetail() {
         }
         next[partySection.id] = existing;
       }
-      setAnswers(next); setDirty(true); setHints(newHints); setFill(r);
+      // Remember which upload each filled value came from: index paths become item-id paths so they survive a re-ordering.
+      const stored = { ...sources };
+      for (const [path, h] of Object.entries(newHints)) {
+        const m = /^(\w+)\[(\d+)\]\.(\w+)$/.exec(path);
+        const key = m ? `${m[1]}[${next[m[1]]?.[Number(m[2])]?._id ?? m[2]}].${m[3]}` : path;
+        stored[key] = { ...h, docIds: (d.documents as any[]).filter((x) => h.source.includes(x.fileName)).map((x) => x.id) };
+      }
+      setSources(stored);
+      await api('PUT', `${base}/field-sources`, { sources: stored }).catch(() => undefined);
+      setAnswers(next); setDirty(true); setFill(r);
       setMsg(`Filled ${filled} field(s)${natAdded ? `, added ${natAdded} nationalit${natAdded === 1 ? 'y' : 'ies'}` : ''}${added ? ` and added ${added} related part${added === 1 ? 'y' : 'ies'} (owners, directors and signatories named in the documents)` : ''} from the documents${kept ? `; ${kept} field(s) you had already filled were left alone` : ''}.${r.otherNames?.length ? ` Also named, with no matching role on the form: ${r.otherNames.map((x: any) => `${x.name} (${x.role})`).join(', ')}.` : ''} Check every value against the document, then save. People added from an identity document need their role chosen.`);
     } catch (e) { fail(e); } finally { setBusy(''); }
   };
@@ -313,7 +339,7 @@ export function CddDetail() {
               <tbody>
                 {d.documents.map((doc: any) => (
                   <tr key={doc.id}>
-                    <td style={{ wordBreak: 'break-word' }}>{doc.fileName}<div className="muted small">{kb(doc.sizeBytes)}{doc.documentDate ? ` · dated ${doc.documentDate}` : ''} · SHA-256 {doc.sha256.slice(0, 12)}…</div></td>
+                    <td style={{ wordBreak: 'break-word' }}><b>{doc.refLabel}:</b> {doc.fileName}<div className="muted small">{kb(doc.sizeBytes)}{doc.documentDate ? ` · dated ${doc.documentDate}` : ''} · SHA-256 {doc.sha256.slice(0, 12)}…</div></td>
                     <td>{catLabel(doc.categoryId)}{doc.docType ? <div className="muted small">{typeLabel(doc.categoryId, doc.docType)}</div> : null}</td>
                     <td>{partyName(doc.partyRef)}</td>
                     <td className="small">{doc.uploadedBy}<div className="muted">{fmt(doc.uploadedAt)}</div></td>
@@ -394,7 +420,7 @@ export function CddDetail() {
               <ul className="doclist" aria-label="Documents uploaded">
                 {d.documents.map((doc: any) => (
                   <li key={doc.id}>
-                    <span className="doclist__name" title={doc.fileName}>{doc.fileName}</span>
+                    <span className="doclist__name" title={doc.fileName}><b>{doc.refLabel}:</b> {doc.fileName}</span>
                     <span className="doclist__cat">{catLabel(doc.categoryId)}</span>
                     {doc.available && <a href={`/api/v1${base}/documents/${doc.id}/content`} target="_blank" rel="noreferrer">{doc.inline ? 'View' : 'Download'}</a>}
                   </li>

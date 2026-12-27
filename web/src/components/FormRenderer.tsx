@@ -263,53 +263,105 @@ export function FormRenderer({ definition, answers, onChange: rawChange, readOnl
         </dl>
       );
     }
+    // Tick boxes that sit beside the label of another field ("Does not apply") or beside a sub-heading ("Same as residential address").
+    const besideField = new Map<string, FieldDef>();
+    const besideHeading = new Map<string, FieldDef>();
+    for (const f of fields) if (f.checkbox && f.beside) { if (fields.some((x) => x.id === f.beside)) besideField.set(f.beside, f); else besideHeading.set(f.beside, f); }
+    const placed = new Set([...besideField.values(), ...besideHeading.values()].map((f) => f.id));
+    const phoneRow = s.fields.some((f) => f.dataRole === 'PHONE_NUMBER');
+    const tickBox = (f: FieldDef, small = false) => {
+      const err = errors[`${path}.${f.id}`];
+      const needed = f.required && !(f.requiredUnless && item?.[f.requiredUnless] === true);
+      return (
+        <label key={f.id} className={`check tick${small ? ' tick--small' : ''}`}>
+          <input type="checkbox" checked={item?.[f.id] === true}
+            onChange={(e) => {
+              const next = { ...item, [f.id]: e.target.checked };
+              // A "Does not apply" tick clears the value it makes unnecessary.
+              if (f.beside && e.target.checked && fields.some((x) => x.id === f.beside)) next[f.beside] = null;
+              setItem(next);
+            }} />
+          {f.label} {needed && f.mustTick && <span className="req" title="Required">*</span>}
+          {err && <span className="err"> {err}</span>}
+        </label>
+      );
+    };
+    const renderField = (f: FieldDef) => {
+      const err = errors[`${path}.${f.id}`];
+      const hint = hints[`${path}.${f.id}`];
+      const needed = f.required && !(f.requiredUnless && item?.[f.requiredUnless] === true);
+      if (f.checkbox) {
+        return (
+          <div key={f.id} className={err ? 'invalid' : ''} style={{ alignSelf: 'end' }}>
+            {tickBox(f)}
+          </div>
+        );
+      }
+      const na = besideField.get(f.id);
+      const naOn = !!na && item?.[na.id] === true;
+      const labelText = <>{f.label}{f.currencyFrom ? ` (${answers[f.currencyFrom.sectionId]?.[f.currencyFrom.fieldId] || 'choose the currency above'})` : ''} {needed && <span className="req" title="Required">*</span>}</>;
+      const control = (
+        <>
+          {f.help && <span className="help">{f.help}</span>}
+          {f.currencyFieldId ? (
+            <div className="amtrow">
+              <select aria-label="Currency" value={item?.[f.currencyFieldId] ?? ''} onChange={(e) => setItem({ ...item, [f.currencyFieldId!]: e.target.value })}>
+                <option value="">Currency…</option>
+                {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+              {f.sumOf
+                ? <div className="computed">{typeof item?.[f.id] === 'number' ? amountText(item[f.id]) : '0.00'}</div>
+                : <Input f={f} value={item?.[f.id]} set={(v) => setItem({ ...item, [f.id]: v })} countries={countries} docs={documents} />}
+            </div>
+          ) : f.sumOf ? (
+            <div className="computed">{typeof item?.[f.id] === 'number' ? amountText(item[f.id]) : '0.00'}</div>
+          ) : <Input f={f} value={item?.[f.id]} set={(v) => setItem({ ...item, [f.id]: v })} countries={countries} docs={documents} />}
+          {f.usdEquivalent && (() => {
+            const cur = f.currencyFrom ? answers[f.currencyFrom.sectionId]?.[f.currencyFrom.fieldId] : item?.[f.currencyFieldId ?? ''];
+            const u = typeof item?.[f.id] === 'number' ? usdEquivalentText(item[f.id], cur, firmCurrency) : null;
+            return u ? <div className="usdnote">{u}</div> : null;
+          })()}
+        </>
+      );
+      return (
+        <div key={f.id} className={`${err ? 'invalid' : ''}${hint ? ' filled-by-ai' : ''}`} style={f.type === 'longtext' ? { gridColumn: '1 / -1' } : undefined}>
+          {na ? (
+            // The label and the small "Does not apply" tick share a row, so the tick is not inside the label.
+            <div className="f">
+              <div className="lblrow"><span className="lbl">{labelText}</span>{tickBox(na, true)}</div>
+              <fieldset disabled={naOn} className="plain">{control}</fieldset>
+            </div>
+          ) : (
+            <label className="f">{labelText}{control}</label>
+          )}
+          {err && <div className="err">{err}</div>}
+          {hint && (
+            <div className={`hint${hint.warnings.length || hint.confidence < 0.8 ? ' warn' : ''}`}>
+              {hint.verified ? '✓ Confirmed by the passport check digits' : `Read from ${hint.source} (${Math.round(hint.confidence * 100)}% sure)`}
+              {hint.warnings.map((w, i) => <div key={i}>⚠ {w}</div>)}
+              <div className="muted">Check it against the document. You can change it.</div>
+            </div>
+          )}
+        </div>
+      );
+    };
+    // Fields are shown in runs: a run with a sub-heading (for example "Residential address") has its own heading and grid.
+    const runs: { sub?: string; items: FieldDef[] }[] = [];
+    for (const f of fields) {
+      if (placed.has(f.id) && !f.subsection) continue;
+      const last = runs[runs.length - 1];
+      if (last && last.sub === f.subsection) last.items.push(f); else runs.push({ sub: f.subsection, items: [f] });
+    }
     return (
-      <div className="grid2">
-        {fields.map((f) => {
-          const err = errors[`${path}.${f.id}`];
-          const hint = hints[`${path}.${f.id}`];
-          const needed = f.required && !(f.requiredUnless && item?.[f.requiredUnless] === true);
-          if (f.checkbox) {
-            return (
-              <div key={f.id} className={err ? 'invalid' : ''} style={{ alignSelf: 'end' }}>
-                <label className="check tick"><input type="checkbox" checked={item?.[f.id] === true} onChange={(e) => setItem({ ...item, [f.id]: e.target.checked })} />
-                  {f.label} {needed && f.mustTick && <span className="req" title="Required">*</span>}</label>
-                {err && <div className="err">{err}</div>}
-              </div>
-            );
-          }
+      <div>
+        {runs.map((run, i) => {
+          const headTick = run.sub ? besideHeading.get(run.sub) : undefined;
+          const own = run.items.filter((f) => !placed.has(f.id));
+          const hide = !!headTick && item?.[headTick.id] === true;
           return (
-            <div key={f.id} className={`${err ? 'invalid' : ''}${hint ? ' filled-by-ai' : ''}`} style={f.type === 'longtext' ? { gridColumn: '1 / -1' } : undefined}>
-              <label className="f">
-                {f.label}{f.currencyFrom ? ` (${answers[f.currencyFrom.sectionId]?.[f.currencyFrom.fieldId] || 'choose the currency above'})` : ''} {needed && <span className="req" title="Required">*</span>}
-                {f.help && <span className="help">{f.help}</span>}
-                {f.currencyFieldId ? (
-                  <div className="amtrow">
-                    <select aria-label="Currency" value={item?.[f.currencyFieldId] ?? ''} onChange={(e) => setItem({ ...item, [f.currencyFieldId!]: e.target.value })}>
-                      <option value="">Currency…</option>
-                      {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
-                    </select>
-                    {f.sumOf
-                      ? <div className="computed">{typeof item?.[f.id] === 'number' ? amountText(item[f.id]) : '0.00'}</div>
-                      : <Input f={f} value={item?.[f.id]} set={(v) => setItem({ ...item, [f.id]: v })} countries={countries} docs={documents} />}
-                  </div>
-                ) : f.sumOf ? (
-                  <div className="computed">{typeof item?.[f.id] === 'number' ? amountText(item[f.id]) : '0.00'}</div>
-                ) : <Input f={f} value={item?.[f.id]} set={(v) => setItem({ ...item, [f.id]: v })} countries={countries} docs={documents} />}
-                {f.usdEquivalent && (() => {
-                  const cur = f.currencyFrom ? answers[f.currencyFrom.sectionId]?.[f.currencyFrom.fieldId] : item?.[f.currencyFieldId ?? ''];
-                  const u = typeof item?.[f.id] === 'number' ? usdEquivalentText(item[f.id], cur, firmCurrency) : null;
-                  return u ? <div className="usdnote">{u}</div> : null;
-                })()}
-              </label>
-              {err && <div className="err">{err}</div>}
-              {hint && (
-                <div className={`hint${hint.warnings.length || hint.confidence < 0.8 ? ' warn' : ''}`}>
-                  {hint.verified ? '✓ Confirmed by the passport check digits' : `Read from ${hint.source} (${Math.round(hint.confidence * 100)}% sure)`}
-                  {hint.warnings.map((w, i) => <div key={i}>⚠ {w}</div>)}
-                  <div className="muted">Check it against the document. You can change it.</div>
-                </div>
-              )}
+            <div key={i} className={run.sub ? 'subsec' : undefined}>
+              {run.sub && <div className="subhead"><span>{run.sub}</span>{headTick && tickBox(headTick, true)}</div>}
+              {!hide && own.length > 0 && <div className={phoneRow ? 'grid2 phonerow' : 'grid2'}>{own.map(renderField)}</div>}
             </div>
           );
         })}
@@ -317,41 +369,71 @@ export function FormRenderer({ definition, answers, onChange: rawChange, readOnl
     );
   };
 
+  // Sections that follow each other with the same group heading share one numbered heading and appear as its sub-sections.
+  const groups: { heading: string; sections: SectionDef[] }[] = [];
+  for (const s of definition.sections) {
+    const heading = s.group ?? s.title;
+    const last = groups[groups.length - 1];
+    if (last && last.heading === heading) last.sections.push(s); else groups.push({ heading, sections: [s] });
+  }
+  const entryName = (s: SectionDef) => {
+    const m = /^Add (?:another )?(.+)$/i.exec(s.addLabel ?? '');
+    return m ? m[1].charAt(0).toUpperCase() + m[1].slice(1) : s.title.split(' (')[0];
+  };
+
   return (
     <div>
-      {definition.sections.map((s) => {
-        const sectionErr = errors[s.id];
-        if (!s.repeatable) {
-          return (
-            <div className="section" key={s.id}>
-              <h3>{s.title}</h3>
-              {block(s, answers[s.id] ?? {}, s.id, (next) => onChange?.({ ...answers, [s.id]: next }))}
-            </div>
-          );
-        }
-        const items: any[] = Array.isArray(answers[s.id]) ? answers[s.id] : [];
-        const setItems = (next: any[]) => onChange?.({ ...answers, [s.id]: next });
-        return (
-          <div className="section" key={s.id}>
-            <h3>{s.title} <span className="muted small">({items.length}{s.maxItems ? ` of max ${s.maxItems}` : ''})</span></h3>
-            {sectionErr && <div className="err" style={{ marginBottom: 8 }}>{sectionErr}</div>}
-            {items.length === 0 && readOnly && <div className="muted">None recorded.</div>}
-            {items.map((item, i) => (
-              <div className="item" key={item._id ?? i}>
-                <div className="spread" style={{ marginBottom: 8 }}>
-                  <b>{s.addLabel ? `${s.title.split(' (')[0]} ${i + 1}` : `Entry ${i + 1}`}</b>
-                  {!readOnly && <button className="sm" onClick={() => setItems(items.filter((_, j) => j !== i))}>Remove</button>}
+      {groups.map((g, gi) => (
+        <div className="section" key={g.heading + gi}>
+          <h3 className="sec-title"><span className="sec-no">{gi + 1}.</span> {g.heading}</h3>
+          {g.sections.map((s) => {
+            const sectionErr = errors[s.id];
+            const subTitle = s.title !== g.heading ? s.title : null;
+            if (!s.repeatable) {
+              return (
+                <div key={s.id} className={subTitle ? 'subsec' : undefined}>
+                  {subTitle && <h4 className="sec-sub">{subTitle}</h4>}
+                  {block(s, answers[s.id] ?? {}, s.id, (next) => onChange?.({ ...answers, [s.id]: next }))}
                 </div>
-                {errors[`${s.id}[${i}]`] && <div className="err">{errors[`${s.id}[${i}]`]}</div>}
-                {block(s, item, `${s.id}[${i}]`, (next) => setItems(items.map((x, j) => (j === i ? next : x))))}
+              );
+            }
+            const items: any[] = Array.isArray(answers[s.id]) ? answers[s.id] : [];
+            const setItems = (next: any[]) => onChange?.({ ...answers, [s.id]: next });
+            // A tick that only one entry can carry (the primary phone number): ticking one clears it on the others.
+            const setOne = (i: number, next: any) => setItems(items.map((x, j) => {
+              if (j === i) return next;
+              const cleared = { ...x };
+              for (const f of s.fields) if (f.onlyOne && next[f.id] === true) cleared[f.id] = false;
+              return cleared;
+            }));
+            return (
+              <div key={s.id} className={subTitle ? 'subsec' : undefined}>
+                <h4 className="sec-sub">{subTitle ?? g.heading} <span className="muted small">({items.length}{s.maxItems ? ` of max ${s.maxItems}` : ''})</span></h4>
+                {sectionErr && <div className="err" style={{ marginBottom: 8 }}>{sectionErr}</div>}
+                {items.length === 0 && readOnly && <div className="muted">None recorded.</div>}
+                {items.map((item, i) => (
+                  <div className="item" key={item._id ?? i}>
+                    <div className="spread" style={{ marginBottom: 8 }}>
+                      <b>{`${entryName(s)} ${i + 1}`}</b>
+                      {!readOnly && <button className="sm" onClick={() => setItems(items.filter((_, j) => j !== i))}>Remove</button>}
+                    </div>
+                    {errors[`${s.id}[${i}]`] && <div className="err">{errors[`${s.id}[${i}]`]}</div>}
+                    {block(s, item, `${s.id}[${i}]`, (next) => setOne(i, next))}
+                  </div>
+                ))}
+                {!readOnly && items.length < (s.maxItems ?? 50) && (
+                  <button onClick={() => {
+                    // The first number added is the primary one until another is chosen.
+                    const first: any = { _id: newItemId() };
+                    for (const f of s.fields) if (f.onlyOne && items.length === 0) first[f.id] = true;
+                    setItems([...items, first]);
+                  }}>+ {s.addLabel ?? 'Add entry'}</button>
+                )}
               </div>
-            ))}
-            {!readOnly && items.length < (s.maxItems ?? 50) && (
-              <button onClick={() => setItems([...items, { _id: newItemId() }])}>+ {s.addLabel ?? 'Add entry'}</button>
-            )}
-          </div>
-        );
-      })}
+            );
+          })}
+        </div>
+      ))}
     </div>
   );
 }

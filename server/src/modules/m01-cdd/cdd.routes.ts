@@ -105,8 +105,10 @@ export function cddRoutes(deps: Deps): Router {
     }
   };
 
+  /** "Upload 1", "Upload 2" ...: the order the files were attached to the case, the same in every revision. */
+  const uploadNo = (d: any) => all(db, 'SELECT id FROM cdd_documents WHERE customer_id = ? ORDER BY uploaded_at, rowid', d.customer_id).findIndex((x) => x.id === d.id) + 1;
   const docDto = (d: any) => ({
-    id: d.id, categoryId: d.category_id, docType: d.doc_type ?? null, partyRef: d.party_ref, documentDate: d.document_date,
+    id: d.id, refNo: uploadNo(d), refLabel: `Upload ${uploadNo(d)}`, categoryId: d.category_id, docType: d.doc_type ?? null, partyRef: d.party_ref, documentDate: d.document_date,
     fileName: d.original_name, mimeType: d.mime_type, sizeBytes: d.size_bytes, sha256: d.sha256,
     storageMode: d.storage_mode, uploadedBy: d.uploader, uploadedAt: d.uploaded_at,
     available: store.isAvailable(d.storage_key, d.size_bytes), inline: isInlineViewable(d.mime_type),
@@ -150,6 +152,7 @@ export function cddRoutes(deps: Deps): Router {
                           WHERE r.customer_id = ? ORDER BY r.revision_no DESC`, c.id)
         .map((x) => ({ id: x.id, revisionNo: x.revision_no, state: x.state, createdAt: x.created_at, submittedAt: x.submitted_at, templateVersion: x.tv, maker: x.display_name })),
       documents: revisionDocs(rev.id).map(docDto),
+      fieldSources: (() => { const r0 = one(db, 'SELECT data FROM cdd_field_sources WHERE customer_id = ?', c.id); return r0 ? JSON.parse(r0.data) : {}; })(),
       decisions: all(db, `SELECT d.*, u.display_name, r.revision_no FROM cdd_decisions d JOIN users u ON u.id = d.actor_id
                           JOIN cdd_revisions r ON r.id = d.revision_id WHERE d.customer_id = ? ORDER BY d.decided_at DESC`, c.id)
         .map((d) => ({ id: d.id, revisionNo: d.revision_no, level: d.level, decision: d.decision, comment: d.comment,
@@ -316,12 +319,35 @@ export function cddRoutes(deps: Deps): Router {
       run(db, 'DELETE FROM cdd_documents WHERE customer_id = ?', c.id);
       run(db, 'DELETE FROM cdd_notes WHERE customer_id = ?', c.id);
       run(db, 'DELETE FROM cdd_dedupe_runs WHERE customer_id = ?', c.id);
+      run(db, 'DELETE FROM cdd_field_sources WHERE customer_id = ?', c.id);
       run(db, 'DELETE FROM cdd_revisions WHERE customer_id = ?', c.id);
       run(db, 'DELETE FROM cdd_customers WHERE id = ?', c.id);
       cddAudit(user, 'CDD_DRAFT_DELETED', c.id, { customerNumber: c.customer_number, documents: files.length });
     });
     for (const key of files) { try { store.remove(key); } catch { /* the record is gone; a stray file is harmless */ } }
     res.status(204).end();
+  });
+
+  /** Remembers which uploaded files each value was read from, so the reference under a field is still there after a reload. */
+  r.put('/:id/field-sources', (req, res) => {
+    const user = currentUser(res);
+    const c = loadCustomer(res, String(req.params.id));
+    if (!user.roles.includes('CDD_MAKER')) throw forbidden('Only a CDD maker can fill in a record');
+    const src = req.body?.sources;
+    if (src === null || typeof src !== 'object' || Array.isArray(src)) throw bad('sources must be an object');
+    const out: Record<string, { docIds: string[]; source: string; confidence: number; warnings: string[]; verified: boolean }> = {};
+    for (const [path, v] of Object.entries(src as Record<string, any>).slice(0, 400)) {
+      if (typeof path !== 'string' || path.length > 160 || !v || typeof v !== 'object') continue;
+      out[path] = {
+        docIds: (Array.isArray(v.docIds) ? v.docIds : []).filter((x: unknown): x is string => typeof x === 'string' && x.length < 80).slice(0, 10),
+        source: typeof v.source === 'string' ? v.source.slice(0, 300) : '',
+        confidence: typeof v.confidence === 'number' ? Math.max(0, Math.min(1, v.confidence)) : 1,
+        warnings: (Array.isArray(v.warnings) ? v.warnings : []).filter((x: unknown): x is string => typeof x === 'string').map((x: string) => x.slice(0, 300)).slice(0, 5),
+        verified: v.verified === true,
+      };
+    }
+    run(db, 'INSERT INTO cdd_field_sources (customer_id, org_id, data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(customer_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', c.id, c.org_id, JSON.stringify(out), now());
+    res.json({ ok: true });
   });
 
   /** Run Dedupe: is this customer already held? A strong match merges the case under the existing customer number (CIF). */

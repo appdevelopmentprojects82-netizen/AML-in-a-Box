@@ -93,6 +93,12 @@ export interface FieldDef {
   mustTick?: boolean;
   /** The field is required unless the tick box with this id (same section) is ticked (for example a tax number that "does not apply"). */
   requiredUnless?: string;
+  /** Display only: the sub-heading the field sits under inside its section (for example "Residential address"). Fields with the same text in a row share one sub-heading. */
+  subsection?: string;
+  /** Display only, for a tick box: the id of a field (shown in small text beside that field's label) or the text of a sub-heading (shown beside it). */
+  beside?: string;
+  /** Tick box in a repeatable section: at most one entry can be ticked (for example the primary phone number). */
+  onlyOne?: boolean;
 }
 export interface SectionDef {
   id: string;
@@ -102,6 +108,8 @@ export interface SectionDef {
   maxItems?: number;
   /** repeatable sections: text of the button that adds an entry (for example "Add nationality"). */
   addLabel?: string;
+  /** Display only: the numbered heading the section sits under. Sections that follow each other with the same text share one numbered heading and appear as its sub-sections. */
+  group?: string;
   fields: FieldDef[];
 }
 export interface DocCategoryDef {
@@ -155,6 +163,7 @@ export function normalizeDefinition(input: unknown): { definition: TemplateDefin
     if (!title) errors.push(`${where}: title is required (max 120 characters)`);
     if (id) sectionIds.add(id);
     const section: SectionDef = { id: id ?? '', title: title ?? '', repeatable: s.repeatable === true, fields: [] };
+    { const g = text(s.group, 120); if (g) section.group = g; }
     if (section.repeatable) {
       const al = text(s.addLabel, 60); if (al) section.addLabel = al;
       if (s.minItems !== undefined && s.minItems !== null) {
@@ -261,6 +270,9 @@ export function normalizeDefinition(input: unknown): { definition: TemplateDefin
       }
       if (f.usdEquivalent === true) { if (type === 'number' && field.format === 'amount') field.usdEquivalent = true; else errors.push(`${fw}: only an amount field can show a US dollar equivalent`); }
       if (f.checkbox === true) { if (type === 'yesno') field.checkbox = true; else errors.push(`${fw}: only a yes/no field can be a tick box`); }
+      { const sub = text(f.subsection, 60); if (sub) field.subsection = sub; }
+      if (typeof f.beside === 'string' && f.beside.trim()) { if (f.checkbox === true) field.beside = f.beside.trim().slice(0, 60); else errors.push(`${fw}: only a tick box can sit beside a label`); }
+      if (f.onlyOne === true) { if (f.checkbox === true) field.onlyOne = true; else errors.push(`${fw}: only a tick box can be limited to one entry`); }
       if (f.mustTick === true) { if (type === 'yesno') field.mustTick = true; else errors.push(`${fw}: only a yes/no field can be a must-tick box`); }
       if (typeof f.requiredUnless === 'string' && f.requiredUnless) {
         if (!ID_RE.test(f.requiredUnless) || !fields.some((x: any) => isObj(x) && x.id === f.requiredUnless && x.type === 'yesno')) errors.push(`${fw}: "required unless" must name a yes/no field of this section`);
@@ -464,6 +476,7 @@ export function validateAnswers(
     const max = s.maxItems ?? 50;
     if (items.length > max) errors.push({ path: s.id, message: `At most ${max} entries` });
     if (submit && items.length < (s.minItems ?? 0)) errors.push({ path: s.id, message: `At least ${s.minItems} ${s.minItems === 1 ? 'entry is' : 'entries are'} required` });
+    for (const f of s.fields) if (f.onlyOne && items.filter((it: any) => isObj(it) && it[f.id] === true).length > 1) errors.push({ path: s.id, message: `Only one entry can be ticked as "${f.label}"` });
     const seen = new Set<string>();
     clean[s.id] = items.slice(0, max).map((item, i) => {
       const out = checkItem(s, item, `${s.id}[${i}]`);

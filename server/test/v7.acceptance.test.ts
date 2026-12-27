@@ -172,3 +172,29 @@ test('AB04 Risk appetite: the Admin lists restricted and prohibited nationalitie
   assert.equal((await admin.client.req('DELETE', `/firm/risk-appetite/${ok.body.id}`)).status, 204);
   assert.equal((await maker.client.get('/firm/risk-appetite')).body.items.length, 0);
 });
+
+test('AB05 Phones: one primary number, and it is the one other modules read; uploads carry Upload 1, Upload 2 references with the values read from them', async () => {
+  const c = await draft(maker, 'Phil Phones');
+  const answers = { ...answersFor('Phil Phones'),
+    phones: [{ _id: 'p1', phone_code: '44', phone_number: '7911123456', phone_primary: false }, { _id: 'p2', phone_code: '971', phone_number: '501234567', phone_primary: true }] };
+  const cur = (await maker.client.get(`/firm/cdd/${c.id}`)).body;
+  const two = await maker.client.req('PATCH', `/firm/cdd/${c.id}/draft`, { answers: { ...answers, phones: answers.phones.map((p: any) => ({ ...p, phone_primary: true })) }, expectedRowVersion: cur.customer.rowVersion });
+  assert.equal(two.status, 422, 'two primary numbers are refused');
+  assert.match(JSON.stringify(two.body), /Only one entry can be ticked/);
+  const ok = await maker.client.req('PATCH', `/firm/cdd/${c.id}/draft`, { answers, expectedRowVersion: cur.customer.rowVersion });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  const prof = (await maker.client.get(`/firm/db360/customers/${c.id}`)).body;
+  assert.equal(prof.identity.data.PHONE, '+971501234567', 'the primary number is the one read');
+  assert.deepEqual(prof.identity.all.phones, ['+971501234567', '+447911123456'], 'the primary number comes first');
+
+  const u1 = await maker.client.upload(`/firm/cdd/${c.id}/documents`, { categoryId: 'customer' }, 'passport.pdf', PDF);
+  const u2 = await maker.client.upload(`/firm/cdd/${c.id}/documents`, { categoryId: 'customer' }, 'visa.pdf', PDF);
+  assert.equal(u2.status, 201, JSON.stringify(u2.body));
+  const docs = (await maker.client.get(`/firm/cdd/${c.id}`)).body;
+  assert.deepEqual(docs.documents.map((d: any) => [d.refLabel, d.fileName]), [['Upload 1', 'passport.pdf'], ['Upload 2', 'visa.pdf']]);
+  const sources = { 'nationalities[nat1].passport_number': { docIds: [docs.documents[0].id], source: 'passport.pdf', confidence: 0.95, warnings: [], verified: false } };
+  assert.equal((await checker.client.req('PUT', `/firm/cdd/${c.id}/field-sources`, { sources })).status, 403, 'only a maker can record where values came from');
+  assert.equal((await maker.client.req('PUT', `/firm/cdd/${c.id}/field-sources`, { sources })).status, 200);
+  const back = (await maker.client.get(`/firm/cdd/${c.id}`)).body;
+  assert.deepEqual(back.fieldSources['nationalities[nat1].passport_number'].docIds, [docs.documents[0].id], 'the reference is kept with the case');
+});
