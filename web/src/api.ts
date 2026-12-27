@@ -18,6 +18,8 @@ export async function api<T = any>(method: string, path: string, body?: unknown)
   const res = await fetch(`/api/v1${path}`, {
     method,
     credentials: 'same-origin',
+    // Never reuse an earlier answer from the browser's cache: every page shows what the server holds now.
+    cache: 'no-store',
     headers: {
       ...(method !== 'GET' ? { 'X-CSRF-Token': csrf } : {}),
       ...(body !== undefined && !isForm ? { 'Content-Type': 'application/json' } : {}),
@@ -50,9 +52,9 @@ export interface FieldDef {
   showInList?: boolean; deprecated?: boolean; noFuture?: boolean; format?: 'amount'; riskRole?: string;
   dataRole?: string; currencyFieldId?: string; showIf?: { fieldId: string; equals: string };
   sumOf?: { sectionId: string; fieldId: string; plus?: { sectionId: string; fieldId: string; times: number } }; currencyFrom?: { sectionId: string; fieldId: string };
-  usdEquivalent?: boolean; currencyDefault?: 'FIRM';
+  usdEquivalent?: boolean; currencyDefault?: 'FIRM'; checkbox?: boolean; mustTick?: boolean; requiredUnless?: string;
 }
-export interface SectionDef { id: string; title: string; repeatable: boolean; minItems?: number; maxItems?: number; fields: FieldDef[] }
+export interface SectionDef { id: string; title: string; repeatable: boolean; minItems?: number; maxItems?: number; addLabel?: string; fields: FieldDef[] }
 export interface DocCategoryDef { id: string; label: string; required: boolean; deprecated?: boolean }
 export interface TemplateDefinition { sections: SectionDef[]; documentCategories: DocCategoryDef[] }
 
@@ -60,7 +62,7 @@ export const CURRENCIES = ('AED USD EUR GBP SAR QAR KWD BHD OMR INR PKR EGP JOD 
   'AFN ALL AMD AOA ARS AZN BDT BGN BRL BWP CZK DKK ETB GEL GHS HUF IDR ILS IQD KES KGS KRW KZT LKR MAD MXN MYR NGN NOK NPR PEN PHP PLN RON RSD SEK THB TND TWD TZS UAH UGX UZS VND XAF XOF YER ZMW').split(' ');
 
 /** Is a field shown given the other answers of its section? (A field with showIf is hidden until its trigger value is chosen.) */
-export const isShown = (f: FieldDef, item: any) => !f.showIf || String(item?.[f.showIf.fieldId] ?? '') === f.showIf.equals;
+export const isShown = (f: FieldDef, item: any) => !f.showIf || String(item?.[f.showIf.fieldId] ?? (f.showIf.equals === 'false' ? 'false' : '')) === f.showIf.equals;
 
 /** One date format everywhere: dd-mmm-yyyy (for example 05-Jan-2026). Stored values stay ISO. */
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

@@ -94,7 +94,7 @@ const callGemini: AiClient = async (req) => {
   // Gemini answers 503 when a model is busy; that is temporary, so try again a few times before giving up.
   for (let attempt = 0; attempt < 4; attempt++) {
     res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST', signal: AbortSignal.timeout(120_000),
+      method: 'POST', signal: AbortSignal.timeout(90_000),
       headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify(body),
     });

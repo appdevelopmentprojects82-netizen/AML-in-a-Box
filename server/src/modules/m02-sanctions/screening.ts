@@ -10,6 +10,7 @@ import { LIST_SOURCES, entriesOfVersion, latestVersion } from './lists.ts';
 import type { ListSource } from './lists.ts';
 import { normalizeName, scoreTokens } from './matching.ts';
 import { watchlistEntries, matchWatchlist } from '../m04-watchlist/watchlist.ts';
+import { appetiteHits } from '../m03-risk/appetite.ts';
 import { dmy, dmyTime } from '../../platform/dates.ts';
 import { raiseAlertForScreening } from '../m06-alerts/alerts.ts';
 
@@ -39,6 +40,11 @@ export interface ScreenInput {
   /** Identifiers known from the case; an exact passport / ID match with an internal watchlist entry is a potential match whatever the name. */
   passportNo?: string | null;
   nationalId?: string | null;
+  /** Every passport and national ID the customer holds (one per nationality). */
+  passportNos?: string[];
+  nationalIds?: string[];
+  /** Country codes of the person's nationalities, checked against the firm's risk appetite. */
+  nationalityCodes?: string[];
 }
 
 /**
@@ -85,10 +91,11 @@ export function runScreening(db: Db, input: ScreenInput): string {
 
   const id = newId();
   tx(db, () => {
-    run(db, `INSERT INTO m02_screenings (id, org_id, subject_name, subject_type, birth_year, customer_id, customer_number, trigger_type, run_by, run_at, threshold_pct, floor_pct, lists_used, lists_missing, context_note)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    run(db, `INSERT INTO m02_screenings (id, org_id, subject_name, subject_type, birth_year, customer_id, customer_number, trigger_type, run_by, run_at, threshold_pct, floor_pct, lists_used, lists_missing, context_note, appetite)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id, input.orgId, input.name.trim(), input.subjectType, input.birthYear, input.customerId, input.customerNumber, input.trigger, input.actor?.id ?? null, now(),
-      thresholdPct, floorPct, JSON.stringify(used), JSON.stringify(missing), input.contextNote?.trim() || null);
+      thresholdPct, floorPct, JSON.stringify(used), JSON.stringify(missing), input.contextNote?.trim() || null,
+      JSON.stringify(appetiteHits(db, input.orgId, input.nationalityCodes ?? [])));
     for (const h of hits) {
       const hitId = newId();
       run(db, `INSERT INTO m02_hits (id, screening_id, org_id, entry_id, source, ref, matched_name, matched_kind, score, band, birth_year_match)

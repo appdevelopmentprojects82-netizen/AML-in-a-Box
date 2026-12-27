@@ -13,9 +13,11 @@ export type FieldType = (typeof FIELD_TYPES)[number];
  * template; M03 reads the approved answers by role, so no field id is hard-coded and any firm form can be used.
  */
 export const RISK_ROLES = ['NATIONALITY', 'SECOND_NATIONALITY', 'RESIDENCE_COUNTRY', 'INCOME_TYPE', 'SANCTIONED_FLOWS', 'PEP', 'ADVERSE_NEWS', 'CASH_USE',
-  'PAYMENT_MODE', 'CURRENCY', 'ORIGIN_BANK', 'ORIGIN_COUNTRY', 'SANCTIONED_REGION', 'PARTY_NATIONALITY', 'PARTY_RESIDENCE', 'PARTY_PERCENT'] as const;
+  'PAYMENT_MODE', 'CURRENCY', 'ORIGIN_BANK', 'ORIGIN_COUNTRY', 'SANCTIONED_REGION', 'PARTY_NATIONALITY', 'PARTY_RESIDENCE', 'PARTY_PERCENT', 'HOLDER_NATIONALITY'] as const;
 /** Roles that belong to the entries of a repeatable section (owners, directors...). All others belong to ordinary sections. */
 export const PARTY_ROLES: readonly string[] = ['PARTY_NATIONALITY', 'PARTY_RESIDENCE', 'PARTY_PERCENT'];
+/** Risk roles of a repeatable list of the customer's own nationalities (each with its passport and ID). */
+export const HOLDER_ROLES: readonly string[] = ['HOLDER_NATIONALITY'];
 export const PAYMENT_MODE_VALUES = ['cash', 'bank_transfer', 'cheque', 'card', 'virtual_asset', 'other'];
 export type RiskRole = (typeof RISK_ROLES)[number];
 /** The field type each role requires. INCOME_TYPE is a select whose option values are 'salaried' and/or 'self_employed'. */
@@ -23,7 +25,7 @@ export const RISK_ROLE_TYPE: Record<RiskRole, FieldType> = {
   NATIONALITY: 'country', SECOND_NATIONALITY: 'country', RESIDENCE_COUNTRY: 'country', INCOME_TYPE: 'select',
   SANCTIONED_FLOWS: 'yesno', PEP: 'yesno', ADVERSE_NEWS: 'yesno', CASH_USE: 'yesno',
   PAYMENT_MODE: 'select', CURRENCY: 'currency', ORIGIN_BANK: 'text', ORIGIN_COUNTRY: 'country', SANCTIONED_REGION: 'yesno',
-  PARTY_NATIONALITY: 'country', PARTY_RESIDENCE: 'country', PARTY_PERCENT: 'number',
+  PARTY_NATIONALITY: 'country', PARTY_RESIDENCE: 'country', PARTY_PERCENT: 'number', HOLDER_NATIONALITY: 'country',
 };
 
 /**
@@ -31,13 +33,15 @@ export const RISK_ROLE_TYPE: Record<RiskRole, FieldType> = {
  * uploaded documents (document reader) and the 360 Database search. A role can be used once per form.
  */
 export const DATA_ROLES = ['FULL_NAME', 'DATE_OF_BIRTH', 'PLACE_OF_BIRTH', 'PASSPORT_NUMBER', 'PASSPORT_ISSUE_DATE', 'PASSPORT_EXPIRY_DATE',
-  'NATIONAL_ID_NUMBER', 'NATIONAL_ID_ISSUE_DATE', 'NATIONAL_ID_EXPIRY_DATE', 'COMPANY_NAME', 'LICENCE_NUMBER', 'INCORPORATION_DATE', 'BUSINESS_ACTIVITY', 'ADDRESS', 'OCCUPATION', 'PHONE', 'EMAIL', 'OWNERSHIP_STRUCTURE', 'PARTY_NAME'] as const;
+  'NATIONAL_ID_NUMBER', 'NATIONAL_ID_ISSUE_DATE', 'NATIONAL_ID_EXPIRY_DATE', 'COMPANY_NAME', 'LICENCE_NUMBER', 'INCORPORATION_DATE', 'BUSINESS_ACTIVITY', 'ADDRESS', 'OCCUPATION', 'PHONE', 'EMAIL', 'OWNERSHIP_STRUCTURE', 'PARTY_NAME', 'PHONE_CODE', 'PHONE_NUMBER', 'RESIDENT_ID_NUMBER'] as const;
+/** Data roles that only belong in a repeatable list, and those that may be used in either kind of section. */
+const REPEATABLE_ONLY_ROLES: readonly string[] = ['PARTY_NAME', 'PHONE_CODE', 'PHONE_NUMBER'];
 export type DataRole = (typeof DATA_ROLES)[number];
 const DATA_ROLE_TYPES: Record<DataRole, FieldType[]> = {
   FULL_NAME: ['text'], DATE_OF_BIRTH: ['date'], PLACE_OF_BIRTH: ['text'], PASSPORT_NUMBER: ['text'], PASSPORT_ISSUE_DATE: ['date'], PASSPORT_EXPIRY_DATE: ['date'],
   NATIONAL_ID_NUMBER: ['text'], NATIONAL_ID_ISSUE_DATE: ['date'], NATIONAL_ID_EXPIRY_DATE: ['date'], COMPANY_NAME: ['text'], LICENCE_NUMBER: ['text'], INCORPORATION_DATE: ['date'],
   BUSINESS_ACTIVITY: ['longtext', 'text'], ADDRESS: ['longtext', 'text'], OCCUPATION: ['text'], PHONE: ['text'], EMAIL: ['email'],
-  OWNERSHIP_STRUCTURE: ['longtext'], PARTY_NAME: ['text'],
+  OWNERSHIP_STRUCTURE: ['longtext'], PARTY_NAME: ['text'], PHONE_CODE: ['select'], PHONE_NUMBER: ['text'], RESIDENT_ID_NUMBER: ['text'],
 };
 /** Business sectors a firm can be in. The form shows the questions of the chosen sector only. */
 export const SECTORS = [
@@ -83,6 +87,12 @@ export interface FieldDef {
   currencyDefault?: 'FIRM';
   /** repeatable-section amount fields: shows the currency chosen in a currency field of another section, beside the label. Display only. */
   currencyFrom?: { sectionId: string; fieldId: string };
+  /** yes/no fields: shown as a tick box. */
+  checkbox?: boolean;
+  /** A tick box that must be ticked before the case can be submitted (for example "FATCA form obtained"). */
+  mustTick?: boolean;
+  /** The field is required unless the tick box with this id (same section) is ticked (for example a tax number that "does not apply"). */
+  requiredUnless?: string;
 }
 export interface SectionDef {
   id: string;
@@ -90,6 +100,8 @@ export interface SectionDef {
   repeatable: boolean;
   minItems?: number;
   maxItems?: number;
+  /** repeatable sections: text of the button that adds an entry (for example "Add nationality"). */
+  addLabel?: string;
   fields: FieldDef[];
 }
 export interface DocCategoryDef {
@@ -132,7 +144,7 @@ export function normalizeDefinition(input: unknown): { definition: TemplateDefin
 
   const sectionIds = new Set<string>();
   const rolesSeen = new Set<string>();
-  const dataRolesSeen = new Set<DataRole>();
+  const dataRolesSeen = new Set<string>();
   for (const s of input.sections.slice(0, 50)) {
     if (!isObj(s)) { errors.push('Invalid section'); continue; }
     const where = `Section "${String(s.title ?? s.id ?? '?').slice(0, 60)}"`;
@@ -144,6 +156,7 @@ export function normalizeDefinition(input: unknown): { definition: TemplateDefin
     if (id) sectionIds.add(id);
     const section: SectionDef = { id: id ?? '', title: title ?? '', repeatable: s.repeatable === true, fields: [] };
     if (section.repeatable) {
+      const al = text(s.addLabel, 60); if (al) section.addLabel = al;
       if (s.minItems !== undefined && s.minItems !== null) {
         const n = optInt(s.minItems, 0, 50);
         if (n === null) errors.push(`${where}: minimum entries must be 0-50`); else section.minItems = n;
@@ -158,6 +171,7 @@ export function normalizeDefinition(input: unknown): { definition: TemplateDefin
     if (fields.length === 0) errors.push(`${where}: add at least one field`);
     if (fields.length > 100) errors.push(`${where}: at most 100 fields`);
     const fieldIds = new Set<string>();
+    const isListOfHolders = section.repeatable && (fields as any[]).some((x) => isObj(x) && x.riskRole === 'HOLDER_NATIONALITY');
     for (const f of fields.slice(0, 100)) {
       if (!isObj(f)) { errors.push(`${where}: invalid field`); continue; }
       const fw = `${where}, field "${String(f.label ?? f.id ?? '?').slice(0, 60)}"`;
@@ -215,7 +229,7 @@ export function normalizeDefinition(input: unknown): { definition: TemplateDefin
       if (f.riskRole !== undefined && f.riskRole !== null && f.riskRole !== '') {
         const role = f.riskRole as RiskRole;
         if (!RISK_ROLES.includes(role)) errors.push(`${fw}: unknown risk role`);
-        else if (section.repeatable !== PARTY_ROLES.includes(role)) errors.push(`${fw}: ${section.repeatable ? 'only owner roles (nationality, residence, ownership %) can be set on a repeatable section' : 'an owner role can only be set on a repeatable section'}`);
+        else if (section.repeatable !== (PARTY_ROLES.includes(role) || HOLDER_ROLES.includes(role))) errors.push(`${fw}: ${section.repeatable ? 'only owner or nationality-list roles can be set on a repeatable section' : 'an owner or nationality-list role can only be set on a repeatable section'}`);
         else if (RISK_ROLE_TYPE[role] !== type) errors.push(`${fw}: risk role ${role} needs a field of type ${RISK_ROLE_TYPE[role]}`);
         else if (role === 'INCOME_TYPE' && !(field.options ?? []).every((o) => INCOME_TYPE_VALUES.includes(o.value))) errors.push(`${fw}: the options of an income-type field must have the values salaried and/or self_employed`);
         else if (role === 'PAYMENT_MODE' && !(field.options ?? []).every((o) => PAYMENT_MODE_VALUES.includes(o.value))) errors.push(`${fw}: the options of a payment-mode field must be from: ${PAYMENT_MODE_VALUES.join(', ')}`);
@@ -226,9 +240,10 @@ export function normalizeDefinition(input: unknown): { definition: TemplateDefin
         const dr = f.dataRole as DataRole;
         if (!DATA_ROLES.includes(dr)) errors.push(`${fw}: unknown data role`);
         else if (!DATA_ROLE_TYPES[dr].includes(type)) errors.push(`${fw}: data role ${dr} needs a field of type ${DATA_ROLE_TYPES[dr].join(' or ')}`);
-        else if (section.repeatable !== (dr === 'PARTY_NAME')) errors.push(`${fw}: ${dr === 'PARTY_NAME' ? 'the owner name role belongs on a repeatable section' : 'this data role belongs on an ordinary section'}`);
-        else if (dataRolesSeen.has(dr)) errors.push(`${fw}: another field already has the data role ${dr}`);
-        else { field.dataRole = dr; dataRolesSeen.add(dr); }
+        else if (REPEATABLE_ONLY_ROLES.includes(dr) && !section.repeatable) errors.push(`${fw}: this data role belongs on a repeatable section`);
+        else if (section.repeatable && !REPEATABLE_ONLY_ROLES.includes(dr) && !isListOfHolders) errors.push(`${fw}: this data role belongs on an ordinary section`);
+        else if (dataRolesSeen.has((section.repeatable ? `${section.id}:` : '') + dr)) errors.push(`${fw}: another field already has the data role ${dr}`);
+        else { field.dataRole = dr; dataRolesSeen.add((section.repeatable ? `${section.id}:` : '') + dr); }
       }
       for (const key of ['sumOf', 'currencyFrom'] as const) {
         const ref = (f as any)[key];
@@ -245,6 +260,12 @@ export function normalizeDefinition(input: unknown): { definition: TemplateDefin
         }
       }
       if (f.usdEquivalent === true) { if (type === 'number' && field.format === 'amount') field.usdEquivalent = true; else errors.push(`${fw}: only an amount field can show a US dollar equivalent`); }
+      if (f.checkbox === true) { if (type === 'yesno') field.checkbox = true; else errors.push(`${fw}: only a yes/no field can be a tick box`); }
+      if (f.mustTick === true) { if (type === 'yesno') field.mustTick = true; else errors.push(`${fw}: only a yes/no field can be a must-tick box`); }
+      if (typeof f.requiredUnless === 'string' && f.requiredUnless) {
+        if (!ID_RE.test(f.requiredUnless) || !fields.some((x: any) => isObj(x) && x.id === f.requiredUnless && x.type === 'yesno')) errors.push(`${fw}: "required unless" must name a yes/no field of this section`);
+        else field.requiredUnless = f.requiredUnless;
+      }
       if (f.currencyDefault === 'FIRM') { if (type === 'currency') field.currencyDefault = 'FIRM'; else errors.push(`${fw}: only a currency field can start as the firm's currency`); }
       if (f.showIf !== undefined && f.showIf !== null) {
         const si = f.showIf as any;
@@ -340,19 +361,23 @@ export type Answers = Record<string, unknown>;
 
 /** Is a conditional field visible for this entry? A yes/no condition is written "true" or "false". */
 export const shown = (f: FieldDef, item: Record<string, unknown> | undefined): boolean =>
-  !f.showIf || String(item?.[f.showIf.fieldId] ?? '') === f.showIf.equals;
+  !f.showIf || String(item?.[f.showIf.fieldId] ?? (f.showIf.equals === 'false' ? 'false' : '')) === f.showIf.equals;
 
 const isEmpty = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
 
-function checkField(f: FieldDef, v: unknown, submit: boolean, docIds: Set<string>): { value?: unknown; error?: string } {
-  if (isEmpty(v)) return submit && f.required && !f.deprecated ? { error: 'This field is required' } : {};
+function checkField(f: FieldDef, v: unknown, submit: boolean, docIds: Set<string>, required = f.required): { value?: unknown; error?: string } {
+  if (isEmpty(v)) return submit && required && !f.deprecated ? { error: f.mustTick ? 'This box must be ticked' : 'This field is required' } : {};
   switch (f.type) {
     case 'text':
     case 'longtext': {
       if (typeof v !== 'string') return { error: 'Must be text' };
       const max = f.maxLength ?? (f.type === 'text' ? 500 : 5000);
       // National ID numbers are stored without dashes or spaces, so they can be searched and compared exactly.
-      let stored = f.dataRole === 'NATIONAL_ID_NUMBER' ? v.replace(/[\s-]/g, '') : v;
+      let stored = f.dataRole === 'NATIONAL_ID_NUMBER' || f.dataRole === 'RESIDENT_ID_NUMBER' ? v.replace(/[\s-]/g, '') : v;
+      if (f.dataRole === 'PHONE_NUMBER') {
+        stored = v.replace(/[\s\-.()]/g, '');
+        if (!/^\d{4,14}$/.test(stored)) return { error: 'Enter the number without the country code, digits only' };
+      }
       if (f.dataRole === 'PHONE') {
         const ph = normalizePhone(v);
         if (!ph.ok) return { error: `Not a valid phone number. ${PHONE_HELP}` };
@@ -376,7 +401,8 @@ function checkField(f: FieldDef, v: unknown, submit: boolean, docIds: Set<string
       if (submit && f.max !== undefined && v > f.max) return { error: `Maximum is ${f.max}` };
       return { value: v };
     case 'yesno':
-      return typeof v === 'boolean' ? { value: v } : { error: 'Must be yes or no' };
+      if (typeof v !== 'boolean') return { error: 'Must be yes or no' };
+      return submit && f.mustTick && v !== true ? { error: 'This box must be ticked' } : { value: v };
     case 'select':
       return typeof v === 'string' && f.options!.some((o) => o.value === v) ? { value: v } : { error: 'Not an allowed option' };
     case 'multiselect':
@@ -419,7 +445,8 @@ export function validateAnswers(
     }
     for (const f of s.fields) {
       if (f.showIf && !shown(f, obj)) continue; // a question of another sector or case is neither required nor kept
-      const r = checkField(f, obj[f.id], submit, docIds);
+      const required = f.required && !(f.requiredUnless && obj[f.requiredUnless] === true);
+      const r = checkField(f, obj[f.id], submit, docIds, required);
       if (r.error) errors.push({ path: `${path}.${f.id}`, message: r.error });
       else if (r.value !== undefined) out[f.id] = r.value;
     }

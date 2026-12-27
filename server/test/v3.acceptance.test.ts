@@ -3,6 +3,7 @@
  * the extra-information note and the adverse-media table fields, phone-number format, dd-mmm-yyyy dates, report filters,
  * the per-organisation user allowance and the Basel AML Index scores. The AI model is a fake; no network is used.
  */
+import { modernise } from './cdd-answers.ts';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { all } from '../src/platform/db.ts';
@@ -37,13 +38,14 @@ async function setupOrg(name: string) {
   for (const m of MODULES) assert.equal((await master.req('PUT', `/master/organizations/${id}/entitlements/${m}`, { enabled: true })).status, 200);
   return id;
 }
-const answersFor = (name: string, over: Record<string, any> = {}) => ({
+const answersFor = (name: string, over: Record<string, any> = {}) => modernise({
   business: { business_sector: 'real_estate', re_transaction: 'purchase', re_property_type: 'residential' },
   identity: { full_name: name, date_of_birth: '1985-03-12', nationality: 'GB', country_of_residence: 'AE', address_line1: 'Synthetic Street 1', city: 'Dubai', address_country: 'AE', ...(over.identity ?? {}) },
   funds: { occupation: 'Engineer', income_type: 'salaried', annual_income_currency: 'AED', estimated_wealth: 1000000, source_of_wealth: 'Savings', ...(over.funds ?? {}) },
   income_sources: over.income_sources ?? [{ _id: 'inc1', income_source: 'business', income_amount: 120000 }],
   relationship: { purpose: 'Buy a flat', payment_mode: 'bank_transfer', currency: 'AED', sanctioned_region: false },
   risk_questions: { sanctioned_flows: false, adverse_news: false, cash_use: false, pep_declared: false },
+  ...(over.phones ? { phones: over.phones } : {}),
 });
 async function draftCase(m: User, name: string, over: Record<string, any> = {}) {
   const created = await m.client.post('/firm/cdd', { customerType: 'INDIVIDUAL' });
@@ -86,15 +88,13 @@ test('W01 Dates are dd-mmm-yyyy and phone numbers are kept as +<country code><nu
   assert.equal(ok(''), '');
 });
 
-test('W02 The phone field of a CDD case is stored in the international format and a wrong number is refused', async () => {
-  const good = await draftCase(maker, 'Phone Pia', { identity: { phone: '055 123 4567' } });
+test('W02 Phones are a country code from the drop-down plus the number; a wrong number is refused', async () => {
+  const good = await draftCase(maker, 'Phone Pia', { phones: [{ _id: 'p1', phone_code: '971', phone_number: '55 123 4567' }, { _id: 'p2', phone_code: '44', phone_number: '7911-123456' }] });
   assert.equal(good.status, 200, JSON.stringify(good.body));
   const d = (await maker.client.get(`/firm/cdd/${good.id}`)).body;
-  assert.equal(d.revision.answers.identity.phone, '+971551234567');
-  const uk = await draftCase(maker, 'Phone UK', { identity: { phone: '+44 7911 123456' } });
-  assert.equal((await maker.client.get(`/firm/cdd/${uk.id}`)).body.revision.answers.identity.phone, '+447911123456');
-  const bad = await draftCase(maker, 'Phone Bad', { identity: { phone: '12345' } });
-  assert.equal(bad.status, 422, 'a number that cannot be put in the format is refused');
+  assert.deepEqual(d.revision.answers.phones.map((p: any) => [p.phone_code, p.phone_number]), [['971', '551234567'], ['44', '7911123456']], 'the number is kept as digits');
+  const bad = await draftCase(maker, 'Phone Bad', { phones: [{ _id: 'p1', phone_code: '971', phone_number: '12' }] });
+  assert.equal(bad.status, 422, 'a number that is too short is refused');
 });
 
 test('W03 Annual income is calculated from the listed sources, beside its currency drop-down', async () => {
@@ -122,14 +122,15 @@ test('W04 Internal watchlist: name, restriction and reason are mandatory; roles;
   assert.equal((await add(maker, { name: 'Zaltorin Testwatch', restriction: 'PROHIBITED' })).status, 400, 'reason is mandatory');
   assert.equal((await add(maker, { name: 'Zaltorin Testwatch', restriction: 'PROHIBITED', reason: 'Fraud', dateOfBirth: '1980-02-31' })).status, 400, 'a real date is required');
   assert.equal((await add(auditor, { name: 'Zaltorin Testwatch', restriction: 'PROHIBITED', reason: 'Fraud conviction' })).status, 403, 'the auditor can read, not write');
-  const ok = await add(maker, { name: 'Zaltorin Testwatch', restriction: 'PROHIBITED', reason: 'Convicted of fraud in 2021 (synthetic)', passportNo: 'ZZ-998877', nationalId: '784-1980-7654321-0', dateOfBirth: '1980-02-14', nationality: 'GB', placeOfBirth: 'Leeds', address: 'Synthetic Road 4' });
+  assert.equal((await add(maker, { name: 'Zaltorin Testwatch', restriction: 'PROHIBITED', reason: 'Fraud conviction' })).status, 400, 'the listing category is mandatory');
+  const ok = await add(maker, { category: 'Fraud Concerns', name: 'Zaltorin Testwatch', restriction: 'PROHIBITED', reason: 'Convicted of fraud in 2021 (synthetic)', passportNo: 'ZZ-998877', nationalId: '784-1980-7654321-0', dateOfBirth: '1980-02-14', nationality: 'GB', placeOfBirth: 'Leeds', address: 'Synthetic Road 4' });
   assert.equal(ok.status, 201, JSON.stringify(ok.body));
   assert.equal(ok.body.nationalId, '78419807654321' + '0', 'national IDs are kept without dashes');
-  assert.equal((await add(maker, { name: 'zaltorin testwatch', restriction: 'RESTRICTED', reason: 'again', passportNo: 'ZZ-998877' })).status, 409, 'not listed twice');
+  assert.equal((await add(maker, { category: 'Fraud Concerns', name: 'zaltorin testwatch', restriction: 'RESTRICTED', reason: 'again', passportNo: 'ZZ-998877' })).status, 409, 'not listed twice');
   const list = (await officer.client.get('/firm/watchlist')).body;
   assert.equal(list.items.length, 1);
   assert.equal(list.canRemove, true);
-  assert.equal((await maker.client.get('/firm/watchlist')).body.canRemove, false);
+  assert.equal((await maker.client.get('/firm/watchlist')).body.canRemove, true, 'a maker can raise a removal; a checker approves it');
   assert.equal((await officer.client.get('/firm/watchlist?q=998877')).body.items.length, 1, 'found by passport number');
   assert.equal((await makerB.client.get('/firm/watchlist')).body.items.length, 0, 'another firm sees nothing');
   assert.equal((await makerB.client.get('/firm/watchlist')).status, 200);
@@ -196,10 +197,9 @@ test('W07 The extra information reaches the AI search; findings carry the matche
   assert.equal(r.status, 201, JSON.stringify(r.body));
   assert.match(JSON.stringify((seen as any).content), /Son of the former Prime Minister of Testland/, 'the note is given to the model');
   const f = r.body.adverseMedia.findings;
-  assert.equal(f.length, 2, 'a finding without a web address, and one the AI judged to be a namesake, are dropped');
+  assert.equal(f.length, 1, 'a finding without a web address, a namesake, and a category outside the list are all dropped');
   assert.equal(f[0].matchedName, 'Hasan Testname');
   assert.equal(f[0].category, 'Money Laundering');
-  assert.equal(f[1].category, 'Other', 'a category outside the list is filed as Other');
   assert.equal(r.body.adverseMedia.subjectName, 'Hasan Testname');
   const pdf = await maker.client.get(`/firm/sanctions/screenings/${r.body.id}/report.pdf`);
   assert.equal(pdf.status, 200);
@@ -213,15 +213,17 @@ test('W07b With a news search key, articles come from the search service and the
   setNewsSearchForTests(async (q) => { queries.push(q); return [
     { title: 'Probe into transfers', link: 'https://news.example.test/a', snippet: 'Investigators examine transfers by the son of a former minister.', source: 'Example News', date: '2020-05-01' },
     { title: 'Namesake convicted', link: 'https://news.example.test/b', snippet: 'A different man of the same name.', source: 'Example News', date: '2019-01-01' },
+    { title: 'Unrelated item', link: 'https://news.example.test/c', snippet: 'Something else.', source: 'Example News', date: '2018-01-01' },
   ]; });
   let seen: AiRequest | null = null;
   setAiClientForTests(async (req) => { seen = req; return { model: 'fake', searched: false, text: JSON.stringify({ summary: 'one', judgements: [
     { n: 1, sameSubject: true, matchedName: 'Hasan Testname', category: 'Money Laundering', excerpt: 'Ties to the subject through his father.' },
     { n: 2, sameSubject: false, matchedName: 'Hasan Testname', category: 'Fraud', excerpt: 'Namesake.' },
     { n: 9, sameSubject: true, matchedName: 'X', category: 'Fraud', excerpt: 'No such result.' },
+    { n: 3, sameSubject: true, matchedName: 'Hasan Testname', category: 'Other', excerpt: 'A category that is not in the list.' },
   ] }) }; });
   try {
-    const r = await maker.client.post('/firm/sanctions/screen', { name: 'Hasan Testname', additionalInfo: 'Son of the former Prime Minister of Testland' });
+    const r = await maker.client.post('/firm/sanctions/screen', { name: 'Hasan Testname', additionalInfo: 'Son of the former Prime Minister of Testland', birthYear: 1975, nationality: 'Testlandian' });
     assert.equal(r.status, 201, JSON.stringify(r.body));
     const am = r.body.adverseMedia;
     assert.equal(am.status, 'POTENTIAL_ADVERSE');
@@ -230,8 +232,16 @@ test('W07b With a news search key, articles come from the search service and the
     assert.equal(am.findings[0].date, '2020-05-01');
     assert.match(am.provider, /Serper/);
     assert.equal((seen as any).webSearch, undefined, 'the model is not asked to search itself');
-    assert.ok(queries.length >= 10 && queries.some((q) => /Testland/.test(q)), 'the extra information is also searched');
-    assert.ok(['iranwatch.org', 'marinetraffic.com', 'reuters.com', 'volza.com'].every((d) => queries.some((q) => q.includes(`site:${d}`))), 'the named news, Iran-watch, customs and vessel sites are searched');
+    assert.equal(queries.length, 4, 'exactly four searches per screening');
+    assert.ok(queries.every((q) => q.startsWith('"Hasan Testname" (') && !/site:|Testland|1975/.test(q)), 'only the name and the keywords are searched');
+    const msg = JSON.stringify((seen as any).content);
+    assert.match(msg, /Testland/, 'the extra information goes to the model');
+    assert.match(msg, /Year of birth: 1975/); assert.match(msg, /Nationality: Testlandian/);
+    queries.length = 0;
+    await maker.client.post('/firm/sanctions/screen', { name: 'Acme Trading', subjectType: 'ENTITY', nationality: 'Testland' });
+    assert.equal(queries.length, 4, 'four searches with or without extra information');
+    assert.match(JSON.stringify((seen as any).content), /Country: Testland/);
+    assert.doesNotMatch(JSON.stringify((seen as any).content), /Year of birth/, 'year of birth is for individuals only');
     setNewsSearchForTests(async () => []);
     const none = await maker.client.post('/firm/sanctions/screen', { name: 'Nobody Atall' });
     assert.equal(none.body.adverseMedia.status, 'CLEAR');
@@ -316,8 +326,8 @@ test('W14 Document Reader: an individual gets no owners; a company does, with of
 });
 
 test('W15 Watchlist numbers WL00001, WL00002 per firm, never reused; adverse media has no decision route; the stand-alone PDF builds', async () => {
-  const a = await officer.client.post('/firm/watchlist', { name: 'Numbered One', restriction: 'RESTRICTED', reason: 'Test reason one' });
-  const b = await officer.client.post('/firm/watchlist', { name: 'Numbered Two', restriction: 'PROHIBITED', reason: 'Test reason two' });
+  const a = await officer.client.post('/firm/watchlist', { category: 'Sanctions Concerns', name: 'Numbered One', restriction: 'RESTRICTED', reason: 'Test reason one' });
+  const b = await officer.client.post('/firm/watchlist', { category: 'Sanctions Concerns', name: 'Numbered Two', restriction: 'PROHIBITED', reason: 'Test reason two' });
   assert.equal(a.status, 201, JSON.stringify(a.body));
   await approveWatch(a.body.id); await approveWatch(b.body.id);
   const na = a.body.number as string, nb = b.body.number as string;

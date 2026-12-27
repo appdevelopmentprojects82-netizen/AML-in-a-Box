@@ -10,6 +10,7 @@ import { all, one } from '../src/platform/db.ts';
 import { verifyAuditChain } from '../src/platform/audit.ts';
 import { setAiClientForTests } from '../src/platform/ai.ts';
 import { DEMO_COMPANY, DEMO_INDIVIDUAL } from '../scripts/demo-templates.ts';
+import { modernise } from './cdd-answers.ts';
 import { Client, PDF, bootstrapMaster, onboardUser, startApp } from './helpers.ts';
 
 type App = Awaited<ReturnType<typeof startApp>>;
@@ -33,7 +34,7 @@ async function setupOrg(name: string) {
   return id;
 }
 
-const answersFor = (name: string, over: Record<string, any> = {}) => ({
+const answersFor = (name: string, over: Record<string, any> = {}) => modernise({
   business: { business_sector: 'real_estate', re_transaction: 'purchase', re_property_type: 'residential' },
   identity: { full_name: name, date_of_birth: '1985-03-12', place_of_birth: 'London', nationality: 'GB', country_of_residence: 'AE', passport_number: 'X1234567',
     passport_issue_date: '2020-01-01', passport_expiry_date: '2030-01-01', national_id_number: '784-1985-1234567-1', email: `${name.split(' ')[0].toLowerCase()}@example.test`,
@@ -41,7 +42,7 @@ const answersFor = (name: string, over: Record<string, any> = {}) => ({
   funds: { occupation: 'Engineer', income_type: 'salaried', annual_income_currency: 'AED', estimated_wealth: 1000000, source_of_wealth: 'Savings from salary' },
   income_sources: [{ _id: 'inc1', income_source: 'business', income_amount: 120000 }],
   relationship: { purpose: 'Buy a flat to live in', payment_mode: 'bank_transfer', currency: 'AED', sanctioned_region: false },
-  risk_questions: { sanctioned_flows: false, adverse_news: false, cash_use: false, pep_declared: false },
+  risk_questions: { sanctioned_flows: false, cash_use: false, pep_declared: false },
   ...over,
 });
 
@@ -93,7 +94,7 @@ let one1: { id: string; number: string; revisionId: string };
 test('V01 The CDD form: sector questions follow the sector, extra checks are mandatory, national IDs are stored without dashes, currency is checked', async () => {
   one1 = await createCase(maker, 'Anna Testperson');
   const d = (await officer.client.get(`/firm/cdd/${one1.id}`)).body;
-  assert.equal(d.revision.answers.identity.national_id_number, '784198512345671', 'dashes are removed');
+  assert.equal(d.revision.answers.nationalities[0].national_id_number, '784198512345671', 'dashes are removed');
   assert.equal(d.revision.answers.income_total.annual_income, 120000, 'the annual income is the total of the listed sources, worked out by the server');
   assert.equal(d.revision.answers.funds.other_source_of_income, undefined, 'the free-text other income field no longer exists');
   assert.equal(d.revision.answers.edd, undefined, 'the extra-checks section no longer exists: its question is Source of wealth, under Occupation and source of funds');
@@ -113,8 +114,8 @@ test('V01 The CDD form: sector questions follow the sector, extra checks are man
   assert.match(JSON.stringify(noNature.body), /funds\.nature_of_business/, 'a self-employed customer must describe the business');
   const noAddr = await miss({ identity: { full_name: 'No Address', date_of_birth: '1985-03-12', nationality: 'GB', country_of_residence: 'AE', address_line1: 'x' } });
   assert.equal(noAddr.status, 422);
-  assert.match(JSON.stringify(noAddr.body), /identity\.city/, 'city is mandatory');
-  assert.match(JSON.stringify(noAddr.body), /identity\.address_country/, 'the address country is mandatory');
+  assert.match(JSON.stringify(noAddr.body), /contact\.city/, 'city is mandatory');
+  assert.match(JSON.stringify(noAddr.body), /contact\.address_country/, 'the address country is mandatory');
   assert.equal((await miss({ business: { business_sector: 'real_estate' } })).status, 422, 'a real-estate case must answer the real-estate questions');
   assert.equal((await miss({ business: { business_sector: 'dpms', dpms_item: 'gold', dpms_transaction: 'buy' } })).status, 200, 'a DPMS case answers the DPMS questions instead');
   assert.equal((await miss({ business: { business_sector: 'lawyer', law_service: 'conveyancing', re_transaction: 'purchase' } })).status, 200, 'questions of another sector are ignored');
@@ -150,11 +151,14 @@ test('V03 Auto-fill from documents: suggestions only, checked by code, never sav
   assert.equal(r.status, 200, JSON.stringify(r.body));
   const by = (f: string) => r.body.suggestions.find((s: any) => s.fieldId === f);
   assert.equal(by('full_name').value, 'ANNA TESTPERSON');
-  assert.equal(by('passport_number').value, 'X1234567');
-  assert.equal(by('nationality').value, 'GB', 'a country name becomes a country code');
-  assert.equal(by('national_id_number'), undefined, 'a passport never supplies a national ID number');
-  assert.ok(by('passport_expiry_date').warnings.some((w: string) => /not after the issue date|expired/.test(w)), 'a bad date is flagged');
-  assert.ok(by('passport_expiry_date').confidence <= 0.5);
+  assert.equal(r.body.repeats.length, 1, 'the passport gives one nationality entry');
+  const nat = r.body.repeats[0].items[0];
+  assert.equal(r.body.repeats[0].sectionId, 'nationalities');
+  assert.equal(nat.values.passport_number, 'X1234567');
+  assert.equal(nat.values.nationality, 'GB', 'a country name becomes a country code');
+  assert.equal(nat.values.national_id_number, undefined, 'a passport never supplies a national ID number');
+  assert.ok(nat.warnings.some((w: string) => /not after the issue date|expired/.test(w)), 'a bad date is flagged');
+  assert.ok(nat.confidence <= 0.5);
   const saved = (await maker.client.get(`/firm/cdd/${id}`)).body.revision.answers;
   assert.deepEqual(saved, {}, 'nothing was saved by the suggestion');
   assert.equal((await maker2.client.post(`/firm/cdd/${id}/autofill`, {})).status, 404, 'only the maker of the case');
@@ -316,7 +320,7 @@ test('V09 Policies: categories, newest on top with the upload date, trash can re
 });
 
 test('V10 360 Database: search by name, passport, national ID (with or without dashes), phone, e-mail and customer number; same visibility as CDD', async () => {
-  const ben = await createCase(maker, 'Boris Searchable', { identity: { ...answersFor('x').identity, full_name: 'Boris Searchable', passport_number: 'P7654321', national_id_number: '784-1990-7654321-9', email: 'boris.s@example.test', phone: '+971 55 123 4567' } });
+  const ben = await createCase(maker, 'Boris Searchable', { identity: { full_name: 'Boris Searchable', date_of_birth: '1985-03-12', nationality: 'GB', country_of_residence: 'AE', passport_number: 'P7654321', national_id_number: '784-1990-7654321-9', email: 'boris.s@example.test', phone: '+971 55 123 4567', address_line1: 'Synthetic Street 1', city: 'Dubai', address_country: 'AE' } });
   const q = async (u: User, s: string) => (await u.client.get(`/firm/db360/search?q=${encodeURIComponent(s)}`)).body.items.map((i: any) => i.customerNumber);
   for (const s of ['boris search', 'searchable boris', 'P7654321', 'p7654321', '784-1990-7654321-9', '784199076543219', '+971 55 123 4567', '0551234567'.slice(1), 'boris.s@example.test', ben.number]) {
     assert.ok((await q(officer, s)).includes(ben.number), `found by "${s}"`);
@@ -430,7 +434,7 @@ test('V13 Country-risk table: the Master uploads ratings, assessments use them, 
 test('V14 Run Risk Assessment from the CDD page: a maker can preview a draft; the preview is not a rating in reports', async () => {
   const d = await maker.client.post('/firm/cdd', { customerType: 'INDIVIDUAL' });
   const id = d.body.customer.id;
-  await maker.client.req('PATCH', `/firm/cdd/${id}/draft`, { answers: answersFor('Preview Pia', { identity: { ...answersFor('x').identity, nationality: 'IR', country_of_residence: 'AE' } }), expectedRowVersion: d.body.customer.rowVersion });
+  await maker.client.req('PATCH', `/firm/cdd/${id}/draft`, { answers: answersFor('Preview Pia', { identity: { full_name: 'Preview Pia', date_of_birth: '1985-03-12', nationality: 'IR', country_of_residence: 'AE', passport_number: 'X1234567', address_line1: 'Synthetic Street 1', city: 'Dubai', address_country: 'AE' } }), expectedRowVersion: d.body.customer.rowVersion });
   const prev = await maker.client.post(`/firm/risk/customers/${id}/assess`);
   assert.equal(prev.status, 201);
   assert.equal(prev.body.overall, 'HIGH', 'Iranian national living in the UAE: Medium raised one level');

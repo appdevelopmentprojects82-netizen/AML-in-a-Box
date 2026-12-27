@@ -32,10 +32,13 @@ export function Db360Page() {
   if (profile) {
     const idn = profile.identity;
     const rows: [string, string | undefined][] = [
-      ['Customer number', idn.customerNumber], ['Name', idn.name], ['Type', label(idn.customerType)], ['Status', label(idn.status)],
+      ['Customer number (CIF)', profile.cif?.number ?? idn.customerNumber], ['Name', idn.name], ['Type', label(idn.customerType)], ['Status', label(idn.status)],
       ['Date of birth', idn.data.DATE_OF_BIRTH], ['Place of birth', idn.data.PLACE_OF_BIRTH],
       ['Nationality', idn.countries.nationality ? countryName(idn.countries.nationality) : undefined], ['Second nationality', idn.countries.secondNationality ? countryName(idn.countries.secondNationality) : undefined],
       ['Country of residence', idn.countries.residence ? countryName(idn.countries.residence) : undefined],
+      ['All nationalities', idn.all?.nationalities?.length > 1 ? idn.all.nationalities.map(countryName).join(', ') : undefined],
+      ['Passport numbers', idn.all?.passports?.length > 1 ? idn.all.passports.join(', ') : undefined], ['National IDs', idn.all?.nationalIds?.length > 1 ? idn.all.nationalIds.join(', ') : undefined],
+      ['Phone numbers', idn.all?.phones?.length > 1 ? idn.all.phones.join(', ') : undefined],
       ['Passport number', idn.data.PASSPORT_NUMBER], ['Passport issued', idn.data.PASSPORT_ISSUE_DATE], ['Passport expires', idn.data.PASSPORT_EXPIRY_DATE],
       ['National ID', idn.data.NATIONAL_ID_NUMBER], ['National ID issued', idn.data.NATIONAL_ID_ISSUE_DATE], ['National ID expires', idn.data.NATIONAL_ID_EXPIRY_DATE],
       ['Phone', idn.data.PHONE], ['E-mail', idn.data.EMAIL], ['Address', idn.data.ADDRESS], ['Company licence number', idn.data.LICENCE_NUMBER], ['Incorporation date', idn.data.INCORPORATION_DATE],
@@ -48,6 +51,13 @@ export function Db360Page() {
         <div className="cols">
           <div>
             <div className="card"><h2>{idn.name}</h2><dl className="ro">{rows.filter(([, v]) => v).map(([k, v]) => <><dt key={`t${k}`}>{k}</dt><dd key={`d${k}`}>{v}</dd></>)}</dl></div>
+            {profile.cif?.cases?.length > 1 && (
+              <div className="card"><h2>Held under {profile.cif.number}</h2>
+                <p className="muted small">These cases belong to the same customer. Their documents and history are shown together below.</p>
+                <table><thead><tr><th>Number</th><th>Name</th><th>Status</th><th /></tr></thead>
+                  <tbody>{profile.cif.cases.map((k: any) => <tr key={k.id}><td><b>{k.number}</b>{k.isMaster ? ' (CIF)' : ''}</td><td>{k.name}</td><td>{label(k.status)}</td><td className="right"><Link className="btn" to={`/cdd/${k.id}`}>Open</Link></td></tr>)}</tbody></table>
+              </div>
+            )}
             {idn.parties.length > 0 && (
               <div className="card"><h2>Owners and related parties</h2>
                 <table><thead><tr><th>Name</th><th>Role</th><th>%</th><th>Nationality</th><th>Residence</th></tr></thead>
@@ -60,8 +70,8 @@ export function Db360Page() {
                 <div key={g.categoryId} style={{ marginTop: 10 }}>
                   <h3 style={{ margin: '0 0 4px' }}>{g.label} <span className="muted small">({g.documents.length})</span></h3>
                   <table><thead><tr><th>File</th><th>Type</th><th>Uploaded</th><th /></tr></thead>
-                    <tbody>{g.documents.map((d: any) => <tr key={d.id}><td>{d.fileName}</td><td className="small">{d.typeLabel ?? (d.docType ? label(d.docType) : '—')}</td><td className="small">{fmt(d.uploadedAt)}</td>
-                      <td className="right">{d.available && <a className="btn" href={`/api/v1/firm/cdd/${idn.customerId}/documents/${d.id}/content`} target="_blank" rel="noreferrer">Open</a>}</td></tr>)}</tbody></table>
+                    <tbody>{g.documents.map((d: any) => <tr key={d.id}><td>{d.fileName}{d.fromCase && <span className="muted small"> · {d.fromCase}</span>}</td><td className="small">{d.typeLabel ?? (d.docType ? label(d.docType) : '—')}</td><td className="small">{fmt(d.uploadedAt)}</td>
+                      <td className="right">{d.available && <a className="btn" href={`/api/v1/firm/cdd/${d.caseId ?? idn.customerId}/documents/${d.id}/content`} target="_blank" rel="noreferrer">Open</a>}</td></tr>)}</tbody></table>
                 </div>
               ))}
             </div>

@@ -51,15 +51,36 @@ export function matchesOf(id: CddIdentityV1, query: string): MatchKind[] {
   return out;
 }
 
+/** Cases merged under the same customer number (CIF) as this one, the master included, that the person may see. */
+export function cifGroup(db: Deps['db'], orgId: string, customerId: string, visible: (id: string) => boolean): { id: string; number: string; type: string; status: string; name: string; isMaster: boolean }[] {
+  const row = one(db, 'SELECT * FROM cdd_customers WHERE id = ? AND org_id = ?', customerId, orgId);
+  if (!row) return [];
+  const masterNumber = row.cif_number ?? row.customer_number;
+  const names = new Map<string, string>(listCddIdentitiesV1(db, orgId).map((i) => [i.customerId, i.name]));
+  return all(db, 'SELECT * FROM cdd_customers WHERE org_id = ? AND (customer_number = ? OR cif_number = ?) ORDER BY created_at', orgId, masterNumber, masterNumber)
+    .filter((c) => c.id === customerId || visible(c.id))
+    .map((c) => ({ id: c.id, number: c.customer_number, type: c.customer_type, status: c.status, name: names.get(c.id) ?? c.display_label, isMaster: c.customer_number === masterNumber }));
+}
+
 export function searchCustomers(db: Deps['db'], orgId: string, user: AuthUser, query: string, limit = 50) {
   const vis = visibleCddCustomersV1(db, orgId, user);
   const risk = latestRiskRatingsV1(db, orgId);
   const screening = latestScreeningStatusV1(db, orgId);
   const adverse = allAdverseOutcomes(db, orgId);
   const items = [];
-  for (const id of listCddIdentitiesV1(db, orgId)) {
-    if (vis !== 'ALL' && !vis.has(id.customerId)) continue;
-    const m = matchesOf(id, query);
+  const cifOf = new Map<string, string | null>(all(db, 'SELECT id, cif_number FROM cdd_customers WHERE org_id = ?', orgId).map((r) => [r.id, r.cif_number ?? null]));
+  const idents = listCddIdentitiesV1(db, orgId);
+  const masterId = new Map<string, string>(idents.map((i) => [i.customerNumber, i.customerId]));
+  const seen = new Set<string>();
+  for (const id0 of idents) {
+    if (vis !== 'ALL' && !vis.has(id0.customerId)) continue;
+    // A case merged under another customer number is found, but listed as that customer (the CIF).
+    const cif = cifOf.get(id0.customerId);
+    const target = cif ? idents.find((i) => i.customerId === masterId.get(cif) && (vis === 'ALL' || vis.has(i.customerId))) : undefined;
+    const id = target ?? id0;
+    const m = matchesOf(id0, query);
+    if (seen.has(id.customerId) && m.length) continue;
+    if (m.length) seen.add(id.customerId);
     if (m.length === 0) continue;
     const rk = risk.get(id.customerId);
     items.push({
@@ -78,9 +99,14 @@ export function listOnboardedCustomers(db: Deps['db'], orgId: string, user: Auth
   const risk = latestRiskRatingsV1(db, orgId);
   const screening = latestScreeningStatusV1(db, orgId);
   const items = [];
-  for (const id of listCddIdentitiesV1(db, orgId)) {
+  const cifOf = new Map<string, string | null>(all(db, 'SELECT id, cif_number FROM cdd_customers WHERE org_id = ?', orgId).map((r) => [r.id, r.cif_number ?? null]));
+  const idents = listCddIdentitiesV1(db, orgId);
+  const listed = new Set(idents.filter((i) => (i.status === 'APPROVED' || i.status === 'AMENDMENT_DRAFT') && (vis === 'ALL' || vis.has(i.customerId)) && !cifOf.get(i.customerId)).map((i) => i.customerNumber));
+  for (const id of idents) {
     if (id.status !== 'APPROVED' && id.status !== 'AMENDMENT_DRAFT') continue;
     if (vis !== 'ALL' && !vis.has(id.customerId)) continue;
+    const cif = cifOf.get(id.customerId);
+    if (cif && listed.has(cif)) continue; // merged under a customer that is listed: shown there
     const rk = risk.get(id.customerId);
     items.push({
       customerId: id.customerId, customerNumber: id.customerNumber, customerType: id.customerType, status: id.status, name: id.name, matchedOn: [] as string[],
@@ -125,7 +151,8 @@ export function db360Routes(deps: Deps): Router {
     const sar = isEntitled(db, orgId, 'M07') && currentUser(res).roles.some((x) => ['COMPLIANCE_OFFICER', 'READ_ONLY_AUDITOR'].includes(x))
       ? all(db, 'SELECT id, reference, report_type, status, updated_at FROM sar_reports WHERE org_id = ? AND customer_id = ? ORDER BY updated_at DESC', orgId, customerId).map((s) => ({ id: s.id, reference: s.reference, type: s.report_type, status: s.status, updatedAt: s.updated_at }))
       : null;
-    const documents = listCustomerDocumentsV1(db, store, orgId, customerId).map(({ read, ...d }) => d);
+    const group = cifGroup(db, orgId, customerId, (id) => visible(res, id));
+    const documents = group.flatMap((g) => listCustomerDocumentsV1(db, store, orgId, g.id).map(({ read, ...d }) => ({ ...d, caseId: g.id, fromCase: g.id === customerId ? null : g.number }))).sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));
     const typeLabel = (cat: string, type: string | null) => DOC_CATEGORIES.find((c) => c.id === cat)?.types.find((t) => t.id === type)?.label ?? null;
     // Grouped by category in the firm's standard order, the most recently uploaded document first in each group.
     const known = DOC_CATEGORIES.map((c) => c.id);
@@ -138,7 +165,8 @@ export function db360Routes(deps: Deps): Router {
     audit(db, { orgId, actor: currentUser(res), category: 'CDD', action: 'DB360_PROFILE_VIEWED', objectType: 'CDD', objectId: customerId, details: {} });
     res.json({
       identity, case: detail, documents, documentGroups, sarReports: sar,
-      history: customerHistory(db, orgId, customerId),
+      cif: { number: group.find((g) => g.isMaster)?.number ?? identity.customerNumber, cases: group.map((g) => ({ id: g.id, number: g.number, type: g.type, status: g.status, name: g.name, isMaster: g.isMaster })) },
+      history: group.flatMap((g) => customerHistory(db, orgId, g.id).map((h) => (g.id === customerId ? h : { ...h, title: `${h.title} (${g.number})` }))).sort((a, b) => b.at.localeCompare(a.at)),
       alerts: isEntitled(db, orgId, 'M06') ? alertsForCustomer(db, orgId, customerId) : null,
       goamlReports: isEntitled(db, orgId, 'M07') ? reportsForCustomer(db, orgId, customerId).filter((g) => currentUser(res).roles.some((x) => ['COMPLIANCE_OFFICER', 'BUSINESS_HEAD', 'READ_ONLY_AUDITOR', 'CDD_CHECKER'].includes(x)) || g.authorId === currentUser(res).id) : null,
       risk: risk ? { overall: risk.overall, status: risk.status, runAt: risk.runAt, assessmentId: risk.assessmentId } : null,

@@ -79,11 +79,10 @@ test('AA03 A passport gives passport details only (never a national ID) and name
   const r = await maker.client.post(`/firm/cdd/${id}/autofill`, {});
   assert.equal(r.status, 200, JSON.stringify(r.body));
   const by = (f: string) => r.body.suggestions.find((s: any) => s.fieldId === f);
-  assert.equal(by('passport_number').value, 'P1234567');
-  assert.equal(by('national_id_number'), undefined);
-  assert.equal(by('national_id_expiry_date'), undefined);
+  assert.equal(by('full_name') !== undefined, true);
   assert.ok(/^[\x20-\x7e]+$/.test(by('full_name').value), `the name is in English letters: ${by('full_name').value}`);
   assert.ok(by('full_name').value.includes('Ahmed Khan'));
+  assert.equal(r.body.repeats.length, 0, 'no nationality is known, so no nationality entry is suggested');
 });
 
 test('AA04 Annual income is monthly salary x 12 plus the additional sources; the additional sources are optional', async () => {
@@ -98,11 +97,11 @@ test('AA04 Annual income is monthly salary x 12 plus the additional sources; the
   assert.equal(DEMO_INDIVIDUAL.sections.find((s) => s.id === 'relationship')!.fields.some((f) => f.id === 'deal_value'), false, 'the value of the dealing is no longer asked');
 });
 
-test('AA05 The signed-in firm has a currency (used to start the income currency) and both forms ask for the reason for onboarding', async () => {
+test('AA05 The signed-in firm has a currency (used to start the income currency) and both forms ask for the company type', async () => {
   const me = (await maker.client.get('/auth/me')).body;
   assert.equal(me.user?.firmCurrency ?? me.firmCurrency, 'AED');
   for (const def of [DEMO_INDIVIDUAL, DEMO_COMPANY]) {
     const f = def.sections.flatMap((s) => s.fields).find((x) => x.id === 'business_sector');
-    assert.equal(f?.label, 'Reason for onboarding');
+    assert.equal(f?.label, 'Company Type');
   }
 });

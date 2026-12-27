@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api, download } from '../api';
 import { ErrorNote, useSession } from '../App';
 import { Organogram } from '../components/Organogram';
@@ -48,6 +49,8 @@ export function DocReaderPage() {
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const [screening, setScreening] = useState(false);
+  const navigate = useNavigate();
   const fileRef = useRef<HTMLInputElement>(null);
   useEffect(() => { if (enabled) api('GET', '/firm/doc-reader/status').then(setStatus).catch(setError); }, [enabled]);
   const head = <div className="head"><div><h1>Document Reader</h1></div></div>;
@@ -66,6 +69,25 @@ export function DocReaderPage() {
     } catch (err) { setError(err); } finally { setBusy(false); }
   };
   const valueOf = (k: string) => rows.find((r) => r.key === k)?.value ?? '';
+  /** Screens the name read from the documents (and its passport / ID numbers) and opens the result. Nothing is saved to a case. */
+  const runScreening = async () => {
+    setError(null);
+    const isCompany = readType === 'COMPANY';
+    const name = (isCompany ? valueOf('companyName') : valueOf('fullName')).trim();
+    if (name.length < 2) { setError({ message: 'No name was read from the documents. Type the name in the details below, then run the screening.' }); return; }
+    const year = /^\d{4}/.exec(valueOf('dateOfBirth'))?.[0];
+    const extra = [valueOf('placeOfBirth') && `born in ${valueOf('placeOfBirth')}`, valueOf('occupation') && `occupation: ${valueOf('occupation')}`].filter(Boolean).join('; ');
+    setScreening(true);
+    try {
+      const r = await api('POST', '/firm/sanctions/screen', {
+        name, subjectType: isCompany ? 'ENTITY' : 'INDIVIDUAL', ...(!isCompany && year ? { birthYear: Number(year) } : {}),
+        nationality: isCompany ? valueOf('jurisdiction') : valueOf('nationality'),
+        passportNos: [valueOf('passportNumber'), isCompany ? valueOf('licenceNumber') : ''].filter(Boolean), nationalIds: [valueOf('nationalIdNumber')].filter(Boolean),
+        additionalInfo: extra,
+      });
+      navigate(`/screening/results/${r.id}`);
+    } catch (err) { setError(err); } finally { setScreening(false); }
+  };
   const structurePayload = () => ({
     companyName: valueOf('companyName'), jurisdiction: valueOf('jurisdiction'),
     owners: owners.filter((o) => o.name.trim()).map((o) => ({ name: o.name, percent: o.percent === '' ? null : Number(o.percent), percentText: o.percentText, nationality: o.nationality, kind: o.kind, roles: o.roles })),
@@ -127,7 +149,7 @@ export function DocReaderPage() {
           <div className="card" style={{ background: 'var(--navy, #0b2545)', color: '#fff' }}>
             <div className="spread">
               <div><b>{readType === 'COMPANY' ? 'Company' : 'Individual'} documents read.</b> <span style={{ opacity: .85 }}>Start the {readType === 'COMPANY' ? 'company' : 'individual'} CDD with these details. You can still change everything in the CDD.</span></div>
-              <div className="row"><CreateCddButton source="DOCUMENT_READER" className="gold" customerType={readType} fields={cddFields()} parties={cddParties()} /></div>
+              <div className="row"><button className="gold" type="button" disabled={screening} onClick={runScreening}>{screening ? 'Screening… this can take a minute' : 'Run screening'}</button> <CreateCddButton source="DOCUMENT_READER" className="gold" customerType={readType} fields={cddFields()} parties={cddParties()} /></div>
             </div>
           </div>
           <div className="card">

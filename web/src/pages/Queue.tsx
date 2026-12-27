@@ -31,7 +31,10 @@ export function useMyQueue() {
         out.push({ key: `ca${c.id}`, kind: 'ONBOARDING', request: `${label(c.customerType)} customer onboarding (CDD)`, need: 'Submitted for your approval', ref: c.customerNumber, subject: c.displayLabel || 'Name not yet entered', from: c.maker, at: c.submittedAt ?? c.updatedAt, to: `/cdd/${c.id}`, badge: 'PENDING_APPROVAL' });
       }
       for (const w of wl?.approvals ?? []) {
-        out.push({ key: `w${w.id}`, kind: 'WATCHLIST', request: `Add to internal watchlist as ${w.restriction === 'PROHIBITED' ? 'prohibited' : 'restricted'}`, need: 'New entry waiting for your approval', ref: w.number, subject: w.name, from: w.createdBy ?? '', at: w.createdAt, to: '/watchlist', badge: 'PENDING_APPROVAL' });
+        out.push({ key: `w${w.id}`, kind: 'WATCHLIST', request: `Add to internal watchlist as ${w.restriction === 'PROHIBITED' ? 'prohibited' : 'restricted'}${w.category ? ` (${w.category})` : ''}`, need: 'New entry waiting for your approval', ref: w.number, subject: w.name, from: w.createdBy ?? '', at: w.createdAt, to: '/watchlist', badge: 'PENDING_APPROVAL' });
+      }
+      for (const w of wl?.requests ?? []) {
+        out.push({ key: `wr${w.id}`, kind: 'WATCHLIST', request: `${w.type === 'REMOVAL' ? 'Remove from' : 'Amend an entry of'} the internal watchlist`, need: `${w.type === 'REMOVAL' ? 'Removal' : 'Amendment'} waiting for your approval: ${w.reason}`.slice(0, 160), ref: w.number, subject: w.name, from: w.requestedBy, at: w.requestedAt, to: '/watchlist', badge: 'PENDING_APPROVAL' });
       }
       for (const a of al?.maker ?? []) {
         out.push({ key: `a${a.id}`, kind: 'ALERT', request: 'Overnight screening alert: potential match to investigate', need: a.assignedTo ? 'Assigned to you. Investigate and close' : 'Not yet taken. Take it to investigate', ref: a.number, subject: a.subjectName, from: 'Overnight screening', at: a.createdAt, to: `/alerts/${a.id}`, badge: 'DRAFT', since: a.createdAt });

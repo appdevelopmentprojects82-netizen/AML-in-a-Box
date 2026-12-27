@@ -1,6 +1,7 @@
 import { newId } from '../../platform/db.ts';
 import { toCountryCode } from '../m16-docreader/extract.ts';
 import { validateAnswers } from './template.ts';
+import { DIAL_CODES } from '../../platform/dial-codes.ts';
 import type { Answers, FieldDef, SectionDef, TemplateDefinition } from './template.ts';
 
 /**
@@ -52,7 +53,14 @@ function valueFor(f: FieldDef, raw: string | boolean | undefined): unknown {
   }
 }
 
-const roleOf = (f: FieldDef) => f.dataRole ?? f.riskRole;
+const roleOf = (f: FieldDef) => (f.riskRole === 'HOLDER_NATIONALITY' ? 'NATIONALITY' : f.dataRole ?? f.riskRole);
+
+/** "+971551234567" -> code "971" and number "551234567" (the longest dialling code that fits). */
+export function splitPhone(raw: string): { code: string; number: string } | null {
+  const d = raw.replace(/[\s\-.()]/g, '').replace(/^\+/, '').replace(/^00/, '');
+  const code = [...DIAL_CODES].sort((a, b) => b.length - a.length).find((c) => d.startsWith(c) && d.length - c.length >= 4);
+  return code ? { code, number: d.slice(code.length) } : null;
+}
 
 /** Builds the answers object for a new draft. Anything the form would not accept is left out, so the draft always saves. */
 export function buildPrefillAnswers(def: TemplateDefinition, prefill: Prefill): Answers {
@@ -71,6 +79,18 @@ export function buildPrefillAnswers(def: TemplateDefinition, prefill: Prefill): 
         }
         return item;
       });
+      continue;
+    }
+    if (s.repeatable && s.fields.some((f) => f.riskRole === 'HOLDER_NATIONALITY')) {
+      // The first nationality entry starts with what the caller knows: nationality, passport and national ID.
+      const item: Record<string, unknown> = { _id: newId() };
+      for (const f of s.fields) { const role = roleOf(f); const v = role ? valueFor(f, prefill.fields[role]) : undefined; if (v !== undefined) item[f.id] = f.dataRole === 'NATIONAL_ID_NUMBER' && typeof v === 'string' ? v.replace(/[\s-]/g, '') : v; }
+      answers[s.id] = Object.keys(item).length > 1 ? [item] : [];
+      continue;
+    }
+    if (s.repeatable && s.fields.some((f) => f.dataRole === 'PHONE_NUMBER')) {
+      const ph = typeof prefill.fields.PHONE === 'string' ? splitPhone(prefill.fields.PHONE) : null;
+      answers[s.id] = ph ? [{ _id: newId(), ...Object.fromEntries(s.fields.map((f) => [f.id, f.dataRole === 'PHONE_CODE' ? ph.code : ph.number])) }] : [];
       continue;
     }
     if (s.repeatable) continue;

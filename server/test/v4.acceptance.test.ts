@@ -4,6 +4,7 @@
  * maker-checker approval and Word / PDF export, training records with an Excel template, and the customer history.
  * Synthetic data only; no network and no AI.
  */
+import { modernise } from './cdd-answers.ts';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
@@ -44,7 +45,7 @@ before(async () => {
 });
 after(async () => { await app.stop(); });
 
-const answersFor = (name: string) => ({
+const answersFor = (name: string) => modernise({
   business: { business_sector: 'real_estate', re_transaction: 'purchase', re_property_type: 'residential' },
   identity: { full_name: name, date_of_birth: '1985-03-12', nationality: 'GB', country_of_residence: 'AE', address_line1: 'Synthetic Street 1', city: 'Dubai', address_country: 'AE' },
   funds: { occupation: 'Engineer', income_type: 'salaried', annual_income_currency: 'AED', estimated_wealth: 1000000, source_of_wealth: 'Savings from salary' },
@@ -112,7 +113,7 @@ test('X02 Profile switching: only for a person who holds both roles; the other r
 let alertId = '';
 let alertCustomer = '';
 test('X03 Alerts: the overnight screening raises one alert; maker investigates; checker approves; actions create a pending watchlist entry and a SAR draft', async () => {
-  const w = await officer.client.post('/firm/watchlist', { name: 'Zaltorin Testwatch', restriction: 'PROHIBITED', reason: 'Synthetic test entry' });
+  const w = await officer.client.post('/firm/watchlist', { category: 'Sanctions Concerns', name: 'Zaltorin Testwatch', restriction: 'PROHIBITED', reason: 'Synthetic test entry' });
   assert.equal(w.status, 201);
   assert.equal(w.body.status, 'PENDING_APPROVAL');
   assert.equal((await checker.client.post(`/firm/watchlist/${w.body.id}/decide`, { decision: 'APPROVE' })).status, 200);
@@ -146,7 +147,10 @@ test('X03 Alerts: the overnight screening raises one alert; maker investigates; 
 
   // Remove the existing entry so the closure can add a fresh one.
   const wl = (await officer.client.get('/firm/watchlist')).body.items[0];
-  assert.equal((await officer.client.req('DELETE', `/firm/watchlist/${wl.id}`, { reason: 'Replaced by the alert outcome' })).status, 200);
+  const rm = await officer.client.req('DELETE', `/firm/watchlist/${wl.id}`, { reason: 'Replaced by the alert outcome' });
+  assert.equal(rm.status, 202, 'a removal goes to a checker');
+  assert.equal((await checker.client.post(`/firm/watchlist/requests/${rm.body.requestId}/decide`, { decision: 'APPROVE' })).status, 200);
+  assert.equal((await officer.client.get('/firm/watchlist')).body.items.find((i: any) => i.id === wl.id).status, 'SUSPENDED', 'the entry is suspended, not deleted');
 
   const sub = await maker.client.post(`/firm/alerts/${alertId}/submit`, { disposition: 'TRUE_MATCH', actions: ['ADD_TO_WATCHLIST', 'SAR_FILING'], findings: 'Passport number and date of birth are identical to the listed person.' });
   assert.equal(sub.status, 200, JSON.stringify(sub.body));
@@ -176,7 +180,7 @@ test('X03 Alerts: the overnight screening raises one alert; maker investigates; 
 
 test('X04 Alert return: a returned alert goes back to the same maker; a self-approval is refused', async () => {
   // A second alert, raised for another customer with the same kind of match.
-  const w = await officer.client.post('/firm/watchlist', { name: 'Quorvian Secondwatch', restriction: 'RESTRICTED', reason: 'Synthetic test entry two' });
+  const w = await officer.client.post('/firm/watchlist', { category: 'Sanctions Concerns', name: 'Quorvian Secondwatch', restriction: 'RESTRICTED', reason: 'Synthetic test entry two' });
   await checker.client.post(`/firm/watchlist/${w.body.id}/decide`, { decision: 'APPROVE' });
   await approvedCustomer('Quorvian Secondwatch');
   runDailyRescreen(app.db);
@@ -425,7 +429,7 @@ test('X10 History: the 360 database and the customer report list onboarding, doc
 });
 
 test('X11 My queue sources: each module lists only the items in the person\'s hands', async () => {
-  const wl = await officer.client.post('/firm/watchlist', { name: 'Queue Probe Person', restriction: 'RESTRICTED', reason: 'Queue test' });
+  const wl = await officer.client.post('/firm/watchlist', { category: 'Sanctions Concerns', name: 'Queue Probe Person', restriction: 'RESTRICTED', reason: 'Queue test' });
   assert.equal(wl.status, 201);
   assert.ok(!(await officer.client.get('/firm/watchlist/queue')).body.approvals.some((e: any) => e.id === wl.body.id), 'not in the author\'s own queue');
   assert.ok((await checker.client.get('/firm/watchlist/queue')).body.approvals.some((e: any) => e.id === wl.body.id));

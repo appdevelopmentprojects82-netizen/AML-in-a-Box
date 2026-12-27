@@ -415,3 +415,16 @@ button:disabled, button:disabled:hover, button.primary:disabled, button.primary:
 .brandstack .brand__tagline { padding-left: 4px; letter-spacing: .02em; }
 .login .logo { flex-direction: column; align-items: center; gap: 6px; margin-bottom: 14px; text-align: center; }
 .login .logo .brand__tagline { font-size: 13px; letter-spacing: .04em; }
+
+/* Sections of a form are separated by a thin embossed line. */
+.section { border-top: 1px solid rgba(46,49,56,.16); box-shadow: inset 0 1px 0 rgba(255,255,255,.95); padding-top: 18px; margin-top: 18px; }
+.section:first-child { border-top: 0; box-shadow: none; padding-top: 0; margin-top: 0; }
+label.tick { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 0; font-weight: 500; color: var(--graphite); }
+label.tick input { width: 18px; height: 18px; accent-color: var(--teal); }
+
+/* A larger working board for the company structure. */
+.sed-wrap { min-height: 560px; padding: 22px 14px 44px; }
+.sed .sbox .sname { font-size: 14px; height: 38px; }
+.sed .sbox .srole, .sed .sbox .snat { font-size: 12px; height: 20px; }
+.sed .sbox .shint { font-size: 11px; height: 50px; }
+.sed .sbox.ph .sname { font-size: 13px; }

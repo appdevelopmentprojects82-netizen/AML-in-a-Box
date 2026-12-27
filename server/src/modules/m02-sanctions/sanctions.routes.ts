@@ -1,3 +1,4 @@
+import { toCountryCode } from '../m16-docreader/extract.ts';
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { all, now, one, run, tx } from '../../platform/db.ts';
@@ -50,6 +51,8 @@ export function sanctionsRoutes(deps: Deps): Router {
   });
   /** Only matches of 80% or more are ever shown or exported. */
   const DISPLAY_MIN_SCORE = 80;
+  /** Country codes from a nationality typed as text ("Pakistan", "India / United Kingdom"). */
+  const codesOf = (v: unknown): string[] => (typeof v === 'string' ? v.split(/[\/,;]| and /i).map((x) => toCountryCode(x.trim())).filter((x): x is string => !!x) : []);
   const detail = (s: any, canAmend = false) => {
     const nm = names(s.org_id);
     const hits = all(db, `SELECT h.*, e.entry_type, e.primary_name, e.names, e.birth_text, e.nationalities, e.committee, e.listed_on, e.comments,
@@ -67,7 +70,7 @@ export function sanctionsRoutes(deps: Deps): Router {
       decision: h.decision ? { decision: h.decision, reason: h.reason, by: h.actor_id ? nm.get(h.actor_id) ?? 'user' : null, at: h.decided_at, carriedForward: !!h.carried_from } : null,
       history: all(db, 'SELECT decision, reason, actor_id, decided_at FROM m02_decisions WHERE hit_id = ? ORDER BY rowid', h.id).slice(0, -1).map((x) => ({ decision: x.decision, reason: x.reason, by: x.actor_id ? nm.get(x.actor_id) ?? 'user' : null, at: x.decided_at })),
     }; });
-    return { ...summary(s, nm), birthYear: s.birth_year, contextNote: s.context_note ?? null, thresholdPct: s.threshold_pct, floorPct: s.floor_pct, listsUsed: JSON.parse(s.lists_used), hits, adverseMedia: adverseMediaOf(db, s.id), canAmend };
+    return { ...summary(s, nm), appetite: s.appetite ? JSON.parse(s.appetite) : [], birthYear: s.birth_year, contextNote: s.context_note ?? null, thresholdPct: s.threshold_pct, floorPct: s.floor_pct, listsUsed: JSON.parse(s.lists_used), hits, adverseMedia: adverseMediaOf(db, s.id), canAmend };
   };
   const load = (req: Request, res: Response) => {
     const s = one(db, 'SELECT * FROM m02_screenings WHERE id = ? AND org_id = ?', String(req.params.id), tenantOf(res));
@@ -90,8 +93,11 @@ export function sanctionsRoutes(deps: Deps): Router {
     const subjectType = oneOf(req.body?.subjectType ?? 'INDIVIDUAL', ['INDIVIDUAL', 'ENTITY'] as const, 'subjectType');
     const birthYear = req.body?.birthYear === undefined || req.body.birthYear === null || req.body.birthYear === '' ? null : int(req.body.birthYear, 'birthYear', 1900, new Date().getUTCFullYear());
     const contextNote = typeof req.body?.additionalInfo === 'string' ? req.body.additionalInfo.trim().slice(0, 1000) || null : null;
-    const id = runScreening(db, { orgId: tenantOf(res), name, subjectType, birthYear, customerId: null, customerNumber: null, trigger: 'MANUAL', actor: currentUser(res), contextNote });
-    await runAdverseMedia(db, { orgId: tenantOf(res), screeningId: id, name, subjectType, contextNote, actor: currentUser(res) });
+    const idList = (v: unknown) => (Array.isArray(v) ? v : []).filter((x): x is string => typeof x === 'string').map((x) => x.trim().slice(0, 40)).filter(Boolean).slice(0, 8);
+    const id = runScreening(db, { orgId: tenantOf(res), name, subjectType, birthYear, customerId: null, customerNumber: null, trigger: 'MANUAL', actor: currentUser(res), contextNote,
+      passportNos: idList(req.body?.passportNos), nationalIds: idList(req.body?.nationalIds), nationalityCodes: codesOf(req.body?.nationality) });
+    const nationality = typeof req.body?.nationality === 'string' ? req.body.nationality.trim().slice(0, 100) || null : null;
+    await runAdverseMedia(db, { orgId: tenantOf(res), screeningId: id, name, subjectType, birthYear, nationality, contextNote, actor: currentUser(res) });
     res.status(201).json(detail(one(db, 'SELECT * FROM m02_screenings WHERE id = ?', id), amendable(res, one(db, 'SELECT * FROM m02_screenings WHERE id = ?', id))));
   });
 
@@ -112,8 +118,13 @@ export function sanctionsRoutes(deps: Deps): Router {
     const contextNote = typeof req.body?.additionalInfo === 'string' && req.body.additionalInfo.trim() ? req.body.additionalInfo.trim().slice(0, 1000) : known || null;
     const id = runScreening(db, { orgId, name: row.name, subjectType: row.customerType === 'COMPANY' ? 'ENTITY' : 'INDIVIDUAL', birthYear: ident?.data.DATE_OF_BIRTH ? Number(ident.data.DATE_OF_BIRTH.slice(0, 4)) : null,
       customerId: row.customerId, customerNumber: row.customerNumber, trigger: 'CDD_CASE', actor: currentUser(res), contextNote,
-      passportNo: ident?.data.PASSPORT_NUMBER ?? ident?.data.LICENCE_NUMBER ?? null, nationalId: ident?.data.NATIONAL_ID_NUMBER ?? null });
-    await runAdverseMedia(db, { orgId, screeningId: id, name: row.name, subjectType: row.customerType === 'COMPANY' ? 'ENTITY' : 'INDIVIDUAL', contextNote, actor: currentUser(res) });
+      passportNo: ident?.data.PASSPORT_NUMBER ?? ident?.data.LICENCE_NUMBER ?? null, nationalId: ident?.data.NATIONAL_ID_NUMBER ?? null,
+      passportNos: ident?.all.passports ?? [], nationalIds: ident?.all.nationalIds ?? [], nationalityCodes: ident?.all.nationalities ?? [] });
+    // For a company the case's "nationality" is its country of incorporation. A person with several nationalities is searched under all of them.
+    const nats = (ident?.all.nationalities ?? []).map((c) => countryName(c));
+    const nationality = nats.length ? nats.join(' / ') : ident?.countries.nationality ? countryName(ident.countries.nationality) : null;
+    await runAdverseMedia(db, { orgId, screeningId: id, name: row.name, subjectType: row.customerType === 'COMPANY' ? 'ENTITY' : 'INDIVIDUAL',
+      birthYear: ident?.data.DATE_OF_BIRTH ? Number(ident.data.DATE_OF_BIRTH.slice(0, 4)) || null : null, nationality, contextNote, actor: currentUser(res) });
     deps.events.emit('screening.decided.v1', { orgId, customerId: row.customerId, decision: 'RUN' });
     res.status(201).json(detail(one(db, 'SELECT * FROM m02_screenings WHERE id = ?', id), amendable(res, one(db, 'SELECT * FROM m02_screenings WHERE id = ?', id))));
   });

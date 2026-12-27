@@ -88,11 +88,13 @@ function PhoneInput({ value, set, countries }: { value: string; set: (v: string)
     if (!value && rest) setRest('');
   }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
   const push = (nextIso: string, nextRest: string) => set(nextRest ? `+${DIAL[nextIso]}${nextRest}` : '');
-  const list = [...new Set([...countries, 'AE'])].filter((c) => DIAL[c]).sort((a, b) => countryName(a).localeCompare(countryName(b)));
+  // One entry per dialling code (the code alone is shown, not the country name).
+  const seen = new Set<string>();
+  const list = [...new Set([...countries, 'AE'])].filter((c) => DIAL[c]).sort((a, b) => Number(DIAL[a]) - Number(DIAL[b])).filter((c) => (seen.has(DIAL[c]) ? false : (seen.add(DIAL[c]), true)));
   return (
     <div className="phonerow">
       <select aria-label="Country code" value={iso} onChange={(e) => { setIso(e.target.value); push(e.target.value, rest); }}>
-        {list.map((c) => <option key={c} value={c}>+{DIAL[c]} {countryName(c)}</option>)}
+        {list.map((c) => <option key={c} value={c}>+{DIAL[c]}</option>)}
       </select>
       <input type="tel" inputMode="numeric" aria-label="Phone number without the country code" placeholder="551234567" value={rest} maxLength={15}
         onChange={(e) => { const d = e.target.value.replace(/\D/g, '').replace(/^0+/, ''); setRest(d); push(iso, d); }} />
@@ -190,8 +192,9 @@ function Input({ f, value, set, countries, docs }: { f: FieldDef; value: any; se
         </select>
       );
     default:
+      if (f.dataRole === 'PHONE_NUMBER') return <input type="tel" inputMode="numeric" placeholder="551234567" value={value ?? ''} maxLength={15} onChange={(e) => set(e.target.value.replace(/\D/g, '').replace(/^0+/, ''))} />;
       if (f.dataRole === 'PHONE') return <PhoneInput value={value ?? ''} set={set} countries={countries} />;
-      return <input type="text" value={value ?? ''} maxLength={f.maxLength ?? 500} onChange={(e) => set(f.dataRole === 'NATIONAL_ID_NUMBER' ? e.target.value.replace(/[\s-]/g, '') : e.target.value)} />;
+      return <input type="text" value={value ?? ''} maxLength={f.maxLength ?? 500} onChange={(e) => set(f.dataRole === 'NATIONAL_ID_NUMBER' || f.dataRole === 'RESIDENT_ID_NUMBER' ? e.target.value.replace(/[\s-]/g, '') : e.target.value)} />;
   }
 }
 
@@ -265,10 +268,20 @@ export function FormRenderer({ definition, answers, onChange: rawChange, readOnl
         {fields.map((f) => {
           const err = errors[`${path}.${f.id}`];
           const hint = hints[`${path}.${f.id}`];
+          const needed = f.required && !(f.requiredUnless && item?.[f.requiredUnless] === true);
+          if (f.checkbox) {
+            return (
+              <div key={f.id} className={err ? 'invalid' : ''} style={{ alignSelf: 'end' }}>
+                <label className="check tick"><input type="checkbox" checked={item?.[f.id] === true} onChange={(e) => setItem({ ...item, [f.id]: e.target.checked })} />
+                  {f.label} {needed && f.mustTick && <span className="req" title="Required">*</span>}</label>
+                {err && <div className="err">{err}</div>}
+              </div>
+            );
+          }
           return (
             <div key={f.id} className={`${err ? 'invalid' : ''}${hint ? ' filled-by-ai' : ''}`} style={f.type === 'longtext' ? { gridColumn: '1 / -1' } : undefined}>
               <label className="f">
-                {f.label}{f.currencyFrom ? ` (${answers[f.currencyFrom.sectionId]?.[f.currencyFrom.fieldId] || 'choose the currency above'})` : ''} {f.required && <span className="req" title="Required">*</span>}
+                {f.label}{f.currencyFrom ? ` (${answers[f.currencyFrom.sectionId]?.[f.currencyFrom.fieldId] || 'choose the currency above'})` : ''} {needed && <span className="req" title="Required">*</span>}
                 {f.help && <span className="help">{f.help}</span>}
                 {f.currencyFieldId ? (
                   <div className="amtrow">
@@ -326,7 +339,7 @@ export function FormRenderer({ definition, answers, onChange: rawChange, readOnl
             {items.map((item, i) => (
               <div className="item" key={item._id ?? i}>
                 <div className="spread" style={{ marginBottom: 8 }}>
-                  <b>Entry {i + 1}</b>
+                  <b>{s.addLabel ? `${s.title.split(' (')[0]} ${i + 1}` : `Entry ${i + 1}`}</b>
                   {!readOnly && <button className="sm" onClick={() => setItems(items.filter((_, j) => j !== i))}>Remove</button>}
                 </div>
                 {errors[`${s.id}[${i}]`] && <div className="err">{errors[`${s.id}[${i}]`]}</div>}
@@ -334,7 +347,7 @@ export function FormRenderer({ definition, answers, onChange: rawChange, readOnl
               </div>
             ))}
             {!readOnly && items.length < (s.maxItems ?? 50) && (
-              <button onClick={() => setItems([...items, { _id: newItemId() }])}>+ Add entry</button>
+              <button onClick={() => setItems([...items, { _id: newItemId() }])}>+ {s.addLabel ?? 'Add entry'}</button>
             )}
           </div>
         );

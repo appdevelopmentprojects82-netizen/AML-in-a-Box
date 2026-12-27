@@ -41,10 +41,10 @@ test('Y01 Create CDD (individual): the draft starts with the values given, match
   const a = r.body.revision.answers;
   assert.equal(a.identity.full_name, 'Zain Ahmed Qureshi');
   assert.equal(a.identity.date_of_birth, '1988-04-12');
-  assert.equal(a.identity.nationality, 'PK', 'a country name becomes its code');
-  assert.equal(a.identity.passport_number, 'AB1234567');
-  assert.equal(a.identity.national_id_number, '3520112345671', 'national IDs are stored without dashes');
-  assert.equal(a.identity.address_line1, 'Dubai Marina');
+  assert.equal(a.nationalities[0].nationality, 'PK', 'a country name becomes its code');
+  assert.equal(a.nationalities[0].passport_number, 'AB1234567');
+  assert.equal(a.nationalities[0].national_id_number, '3520112345671', 'national IDs are stored without dashes');
+  assert.equal(a.contact.address_line1, 'Dubai Marina');
   assert.equal(a.relationship.payment_mode, 'cash');
   assert.equal(a.relationship.currency, 'AED', 'currency codes are upper-cased');
   assert.equal(a.risk_questions.cash_use, true);
@@ -65,10 +65,10 @@ test('Y02 Create CDD: values the form would refuse are dropped, so the draft alw
   const a = r.body.revision.answers;
   assert.equal(a.identity.full_name, 'Only A Name');
   assert.equal(a.identity.date_of_birth, undefined, 'a date in the future is dropped');
-  assert.equal(a.identity.nationality, undefined);
+  assert.ok(!(a.nationalities ?? []).some((n: any) => n.nationality), 'an unknown country is dropped');
   assert.equal(a.relationship.payment_mode, undefined);
   assert.equal(a.relationship.currency, undefined);
-  assert.equal(a.identity.address_line1, undefined, 'too long for the field: dropped');
+  assert.equal(a.contact?.address_line1, undefined, 'too long for the field: dropped');
   assert.equal((await maker.client.post('/firm/cdd', { customerType: 'INDIVIDUAL', prefill: 'nonsense' })).status, 201, 'a malformed prefill just starts an empty draft');
   assert.equal((await checker.client.post('/firm/cdd', { customerType: 'INDIVIDUAL', prefill: { fields: { FULL_NAME: 'X Y' } } })).status, 403, 'only a maker can create a CDD');
 });
@@ -142,7 +142,7 @@ test('Y05 quick risk check then Create CDD: the same answers start the CDD and t
 
 test('Z01 CDD forms: phone is stored as +code number, the address is split with mandatory lines, the company form carries the UBO experience, sources of income add up', async () => {
   const ind = DEMO_INDIVIDUAL.sections.flatMap((s) => s.fields);
-  assert.equal(ind.find((f) => f.id === 'second_nationality')!.label, 'Second nationality (if dual national)');
+  assert.equal(DEMO_INDIVIDUAL.sections.find((x) => x.id === 'nationalities')!.addLabel, 'Add nationality', 'nationalities are added one by one');
   assert.equal(ind.find((f) => f.id === 'national_id_number')!.label, 'National ID (no dashes)');
   assert.ok(!ind.some((f) => ['source_of_funds', 'source_of_funds_detail', 'other_source_of_income', 'residential_address'].includes(f.id)), 'the old fields are gone');
   assert.ok(!ind.some((f) => /Demo: use made-up|Dashes and spaces/.test(f.help ?? '')), 'the helper texts are removed');
@@ -154,7 +154,7 @@ test('Z01 CDD forms: phone is stored as +code number, the address is split with 
 
   const created = await maker.client.post('/firm/cdd', { customerType: 'INDIVIDUAL', prefill: { fields: { PHONE: '+44 7700 900123', FULL_NAME: 'Phone Pat' } } });
   assert.equal(created.status, 201, JSON.stringify(created.body));
-  assert.equal(created.body.revision.answers.identity.phone, '+447700900123');
+  assert.deepEqual(created.body.revision.answers.phones.map((p: any) => [p.phone_code, p.phone_number]), [['44', '7700900123']], 'the code goes to the drop-down, the digits to the number');
 });
 
 test('Z02 a draft cannot be saved with sources of income that are not amounts, and the total ignores whatever was typed', async () => {

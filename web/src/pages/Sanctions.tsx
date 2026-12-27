@@ -140,6 +140,7 @@ export function ScreeningResult({ d, canDecide, onChanged }: { d: any; canDecide
       </div>
       <p className="muted small">Screened {fmt(d.runAt)} by {d.runBy} ({label(d.trigger)}). Only matches of 80% or more are shown.</p>
       {d.contextNote && <p className="small"><b>Additional information given:</b> {d.contextNote}</p>}
+      {(d.appetite ?? []).map((a: any) => <div key={a.country} className={`notice ${a.level === 'PROHIBITED' ? 'bad' : 'warn'}`}><b>{a.countryName}: {a.level === 'PROHIBITED' ? 'prohibited' : 'restricted'} by the firm's risk appetite.</b> {a.comment}</div>)}
       <ErrorNote error={error} />
       <Collapse title="Lists screening" badge={listBadge}>
         <div className="small" style={{ margin: '0 0 8px' }}>
@@ -191,7 +192,7 @@ export function SanctionsPage() {
   const nav = useNavigate();
   const enabled = !!modules.find((m) => m.id === 'M02')?.enabled;
   const [st, setSt] = useState<any>(null);
-  const [form, setForm] = useState({ name: '', subjectType: 'INDIVIDUAL', birthYear: '', additionalInfo: '' });
+  const [form, setForm] = useState({ name: '', subjectType: 'INDIVIDUAL', birthYear: '', nationality: '', additionalInfo: '' });
   const [result, setResult] = useState<any>(null);
   const [list, setList] = useState<any>({ total: 0, items: [] });
   const [filter, setFilter] = useState({ status: '', q: '' });
@@ -218,7 +219,7 @@ export function SanctionsPage() {
     e.preventDefault();
     setError(null); setBusy(true); setResult(null);
     try {
-      setResult(await api('POST', '/firm/sanctions/screen', { name: form.name, subjectType: form.subjectType, additionalInfo: form.additionalInfo, ...(form.birthYear ? { birthYear: Number(form.birthYear) } : {}) }));
+      setResult(await api('POST', '/firm/sanctions/screen', { name: form.name, subjectType: form.subjectType, additionalInfo: form.additionalInfo, ...(form.nationality.trim() ? { nationality: form.nationality.trim() } : {}), ...(form.birthYear ? { birthYear: Number(form.birthYear) } : {}) }));
       await load();
     } catch (err) { setError(err); } finally { setBusy(false); }
   };
@@ -241,6 +242,8 @@ export function SanctionsPage() {
               <select value={form.subjectType} onChange={(e) => setForm({ ...form, subjectType: e.target.value })}><option value="INDIVIDUAL">Individual</option><option value="ENTITY">Company or organization</option></select></label>
             <label className="f">Year of birth <span className="help">Optional. Only used to help you compare.</span>
               <input type="number" min={1900} max={new Date().getFullYear()} value={form.birthYear} onChange={(e) => setForm({ ...form, birthYear: e.target.value })} /></label>
+            <label className="f">{form.subjectType === 'ENTITY' ? 'Country' : 'Nationality'} <span className="help">Optional.</span>
+              <input type="text" value={form.nationality} onChange={(e) => setForm({ ...form, nationality: e.target.value })} maxLength={100} /></label>
           </div>
           <label className="f" style={{ marginTop: 12 }}>Additional information about this name
             <span className="help">Optional, but it helps the public-domain search find the right person. For example: “Son of the former Prime Minister of Pakistan, Mian Nawaz Sharif”, or “Director of ABC Trading, Dubai”.</span>

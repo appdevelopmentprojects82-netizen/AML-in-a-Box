@@ -11,7 +11,7 @@ import { AlertPage, AlertsPage } from './pages/Alerts';
 import { GoamlEditor, GoamlPage } from './pages/Goaml';
 import { TrainingPage } from './pages/Training';
 import { CddDetail } from './pages/CddDetail';
-import { FirmAudit, FirmHolidays, FirmUsers } from './pages/FirmAdmin';
+import { FirmAudit, FirmHolidays, FirmRiskAppetite, FirmUsers } from './pages/FirmAdmin';
 import { ReportsPage } from './pages/Reports';
 import { AssessmentPage, RiskPage } from './pages/Risk';
 import { MasterSanctionsPage, SanctionsPage, ScreeningPage } from './pages/Sanctions';
@@ -238,6 +238,7 @@ function Shell({ children }: { children: ReactNode }) {
 export function App() {
   const [state, setState] = useState<{ me: Me; meta: Meta; modules: ModuleInfo[] } | null | 'anon'>(null);
   const nav = useNavigate();
+  const { pathname } = useLocation();
   const reload = useCallback(async () => {
     try {
       const r = await api('GET', '/auth/me');
@@ -265,7 +266,8 @@ export function App() {
   return (
     <Ctx.Provider value={session}>
       <Shell>
-        <Routes>
+        {/* A page is rebuilt from scratch on every navigation, so nothing from one case (a drawn structure, a screening result) appears in another. What a person is working on is held by the server as a draft, not in the page. */}
+        <Routes key={pathname}>
           <Route path="/" element={<Navigate to={home} replace />} />
           <Route path="/home" element={<Home />} />
           <Route path="/account" element={<ChangePassword />} />
@@ -305,6 +307,7 @@ export function App() {
               <Route path="/watchlist" element={<WatchlistPage />} />
               <Route path="/firm/users" element={<FirmUsers />} />
               <Route path="/firm/holidays" element={<FirmHolidays />} />
+              <Route path="/firm/risk-appetite" element={<FirmRiskAppetite />} />
               <Route path="/firm/audit" element={<FirmAudit />} />
             </>
           )}

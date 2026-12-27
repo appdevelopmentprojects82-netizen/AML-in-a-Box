@@ -170,7 +170,7 @@ test('K03 Submission triggers the assessment (before any approval); a clean cust
   assert.deepEqual([a.status, a.section1, a.section2, a.trigger], ['COMPLETE', 'LOW', 'LOW', 'AUTO_ON_SUBMISSION']);
   const d = (await checker.client.get(`/firm/risk/assessments/${a.id}`)).body;
   assert.deepEqual(d.detail.result.section1.factors.map((f: any) => f.key), ['NATIONALITY', 'RESIDENCE', 'INCOME_TYPE', 'PAYMENT_MODE']);
-  assert.equal(d.detail.result.section2.overrides.length, 8);
+  assert.equal(d.detail.result.section2.overrides.length, 9, 'the eight policy overrides plus the firm risk appetite');
   assert.ok(d.detail.result.steps.length >= 3);
   assert.equal(d.detail.rules.version >= 1, true);
   assert.ok(d.detail.cddRevision.revisionNo >= 1);

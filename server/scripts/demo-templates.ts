@@ -1,4 +1,5 @@
-import type { FieldDef, TemplateDefinition } from '../src/modules/m01-cdd/template.ts';
+import type { FieldDef, SectionDef, TemplateDefinition } from '../src/modules/m01-cdd/template.ts';
+import { DIAL_CODES } from '../src/platform/dial-codes.ts';
 
 /**
  * The standard CDD forms for an individual and for a company. They are the starting point for a firm: the Master Configurer can
@@ -29,7 +30,7 @@ const businessSector = (): FieldDef[] => {
   const sel = (id: string, label: string, sector: string, options: [string, string][]): FieldDef => ({
     id, label, type: 'select', required: true, showIf: { fieldId: 'business_sector', equals: sector }, options: options.map(([value, l]) => ({ value, label: l })) });
   return [
-    { id: 'business_sector', label: 'Reason for onboarding', type: 'select', required: true,
+    { id: 'business_sector', label: 'Company Type', type: 'select', required: true,
       help: 'The questions below change with your choice.', options: [
         { value: 'real_estate', label: 'Real estate' }, { value: 'dpms', label: 'Dealers in precious metals and stones (DPMS)' },
         { value: 'lawyer', label: 'Lawyers and legal professionals' }, { value: 'accountant', label: 'Accountants and auditors' } ] },
@@ -56,11 +57,72 @@ const dealing = (): FieldDef[] => [
 const riskQuestions = (pepLabel: string): FieldDef[] => [
   { id: 'sanctioned_flows', label: 'Does the customer earn money from, or send money to, a sanctioned country?', type: 'yesno', required: true, riskRole: 'SANCTIONED_FLOWS',
     help: 'Sanctioned countries are those on the firm sanctioned-country list (set by the Master Configurer). Answer Yes if any income comes from, or any payment goes to, such a country.' },
-  { id: 'adverse_news', label: 'Is there adverse news about the customer?', type: 'yesno', required: true, riskRole: 'ADVERSE_NEWS',
-    help: 'Negative media about crime, fraud, corruption or sanctions found in your own searches. The Screening button also searches public sources for you.' },
   { id: 'cash_use', label: 'Will the customer pay any part of the amount in cash?', type: 'yesno', required: true, riskRole: 'CASH_USE' },
   { id: 'pep_declared', label: pepLabel, type: 'yesno', required: true, riskRole: 'PEP', help: 'Self-declaration recorded by the maker.' },
 ];
+
+const yes = (id: string, label: string, extra: Partial<FieldDef> = {}): FieldDef => ({ id, label, type: 'yesno', required: false, checkbox: true, ...extra });
+const idOptions = [{ value: 'aadhaar', label: 'Aadhaar card' }, { value: 'driving_licence', label: 'Driving licence' }, { value: 'voter_id', label: 'Voter ID' }, { value: 'tax_card', label: 'Tax card' }, { value: 'other', label: 'Other ID' }];
+
+/** One entry per nationality the customer holds, each with its passport, national ID and tax number. */
+const nationalitiesSection = (): SectionDef => ({
+  id: 'nationalities', title: 'Nationality', repeatable: true, minItems: 1, maxItems: 8, addLabel: 'Add nationality',
+  fields: [
+    { id: 'nationality', label: 'Nationality', type: 'country', required: true, riskRole: 'HOLDER_NATIONALITY' },
+    { id: 'passport_number', label: 'Passport number', type: 'text', required: false, maxLength: 20, dataRole: 'PASSPORT_NUMBER' },
+    { id: 'passport_issue_date', label: 'Passport issue date', type: 'date', required: false, noFuture: true, dataRole: 'PASSPORT_ISSUE_DATE' },
+    { id: 'passport_expiry_date', label: 'Passport expiry date', type: 'date', required: false, dataRole: 'PASSPORT_EXPIRY_DATE' },
+    { id: 'national_id_number', label: 'National ID (no dashes)', type: 'text', required: false, maxLength: 30, dataRole: 'NATIONAL_ID_NUMBER' },
+    { id: 'national_id_issue_date', label: 'National ID issue date', type: 'date', required: false, noFuture: true, dataRole: 'NATIONAL_ID_ISSUE_DATE' },
+    { id: 'national_id_expiry_date', label: 'National ID expiry date', type: 'date', required: false, dataRole: 'NATIONAL_ID_EXPIRY_DATE' },
+    { id: 'tax_id', label: 'Tax Identification Number', type: 'text', required: true, maxLength: 40, requiredUnless: 'tax_na' },
+    yes('tax_na', 'Does not apply'),
+  ],
+});
+const otherIdsSection = (): SectionDef => ({
+  id: 'other_ids', title: 'Additional IDs (for example Aadhaar card or driving licence)', repeatable: true, minItems: 0, maxItems: 10, addLabel: 'Add another ID',
+  fields: [
+    { id: 'id_country', label: 'Country that issued the ID', type: 'country', required: true },
+    { id: 'id_type', label: 'Type of ID', type: 'select', required: true, options: idOptions },
+    { id: 'id_number', label: 'ID number (no dashes)', type: 'text', required: true, maxLength: 40 },
+    { id: 'id_issue_date', label: 'Issue date', type: 'date', required: false, noFuture: true },
+    { id: 'id_expiry_date', label: 'Expiry date', type: 'date', required: false },
+  ],
+});
+const residencySection = (): SectionDef => ({
+  id: 'residency', title: 'Residency', repeatable: false,
+  fields: [
+    { id: 'residence_type', label: 'Residence type', type: 'select', required: true, options: [{ value: 'permanent_resident', label: 'Permanent resident' }, { value: 'expat', label: 'Expat' }] },
+    { id: 'country_of_residence', label: 'Country of residence', type: 'country', required: true, riskRole: 'RESIDENCE_COUNTRY' },
+    { id: 'visa_issue_date', label: 'Visa issue date', type: 'date', required: true, noFuture: true, showIf: { fieldId: 'residence_type', equals: 'expat' } },
+    { id: 'visa_expiry_date', label: 'Visa expiry date', type: 'date', required: true, showIf: { fieldId: 'residence_type', equals: 'expat' } },
+    { id: 'resident_id_number', label: 'National ID (no dashes)', type: 'text', required: false, maxLength: 30, dataRole: 'RESIDENT_ID_NUMBER', showIf: { fieldId: 'residence_type', equals: 'expat' } },
+  ],
+});
+const phonesSection = (): SectionDef => ({
+  id: 'phones', title: 'Phone numbers', repeatable: true, minItems: 0, maxItems: 5, addLabel: 'Add another phone number',
+  fields: [
+    { id: 'phone_code', label: 'Country code', type: 'select', required: true, dataRole: 'PHONE_CODE', options: DIAL_CODES.map((c) => ({ value: c, label: `+${c}` })) },
+    { id: 'phone_number', label: 'Phone number', type: 'text', required: true, maxLength: 20, dataRole: 'PHONE_NUMBER' },
+  ],
+});
+const taxReportingSection = (): SectionDef => ({
+  id: 'tax_reporting', title: 'Tax reporting', repeatable: false,
+  fields: [
+    yes('fatca_obtained', 'FATCA form obtained', { required: true, mustTick: true }),
+    yes('crs_obtained', 'CRS form obtained', { required: true, mustTick: true }),
+  ],
+});
+const contactSection = (emailLabel: string): SectionDef => ({
+  id: 'contact', title: 'Contact details', repeatable: false,
+  fields: [
+    { id: 'email', label: emailLabel, type: 'email', required: false, dataRole: 'EMAIL' },
+    ...addressFields('', 'Residence address line'),
+    yes('corr_same', 'Correspondence address is the same as the residence address'),
+    ...addressFields('corr_', 'Correspondence address line').map(({ dataRole: _drop, ...f }): FieldDef => ({ ...f, required: true, showIf: { fieldId: 'corr_same', equals: 'false' } }))
+      .map((f) => (f.id.endsWith('line2') || f.id.endsWith('state') ? { ...f, required: false } : f)),
+  ],
+});
 
 /** A document belongs to the customer or to a related party. At least one customer document is needed to submit. */
 const docCategories = () => [
@@ -70,27 +132,21 @@ const docCategories = () => [
 
 export const DEMO_INDIVIDUAL: TemplateDefinition = {
   sections: [
-    { id: 'business', title: 'Reason for onboarding', repeatable: false, fields: businessSector() },
+    { id: 'business', title: 'Company Type', repeatable: false, fields: businessSector() },
     {
       id: 'identity', title: 'Personal details', repeatable: false,
       fields: [
         { id: 'full_name', label: 'Full legal name (as in the passport)', type: 'text', required: true, showInList: true, maxLength: 200, dataRole: 'FULL_NAME' },
         { id: 'date_of_birth', label: 'Date of birth', type: 'date', required: true, noFuture: true, dataRole: 'DATE_OF_BIRTH' },
         { id: 'place_of_birth', label: 'Place of birth', type: 'text', required: false, maxLength: 120, dataRole: 'PLACE_OF_BIRTH' },
-        { id: 'nationality', label: 'Nationality', type: 'country', required: true, riskRole: 'NATIONALITY' },
-        { id: 'second_nationality', label: 'Second nationality (if dual national)', type: 'country', required: false, riskRole: 'SECOND_NATIONALITY' },
-        { id: 'country_of_residence', label: 'Country of residence', type: 'country', required: true, riskRole: 'RESIDENCE_COUNTRY' },
-        { id: 'passport_number', label: 'Passport number', type: 'text', required: false, maxLength: 20, dataRole: 'PASSPORT_NUMBER' },
-        { id: 'passport_issue_date', label: 'Passport issue date', type: 'date', required: false, noFuture: true, dataRole: 'PASSPORT_ISSUE_DATE' },
-        { id: 'passport_expiry_date', label: 'Passport expiry date', type: 'date', required: false, dataRole: 'PASSPORT_EXPIRY_DATE' },
-        { id: 'national_id_number', label: 'National ID (no dashes)', type: 'text', required: false, maxLength: 30, dataRole: 'NATIONAL_ID_NUMBER' },
-        { id: 'national_id_issue_date', label: 'National ID issue date', type: 'date', required: false, noFuture: true, dataRole: 'NATIONAL_ID_ISSUE_DATE' },
-        { id: 'national_id_expiry_date', label: 'National ID expiry date', type: 'date', required: false, dataRole: 'NATIONAL_ID_EXPIRY_DATE' },
-        { id: 'email', label: 'E-mail', type: 'email', required: false, dataRole: 'EMAIL' },
-        { id: 'phone', label: 'Phone', type: 'text', required: false, maxLength: 30, dataRole: 'PHONE' },
-        ...addressFields('', 'Address line'),
       ],
     },
+    nationalitiesSection(),
+    otherIdsSection(),
+    residencySection(),
+    phonesSection(),
+    contactSection('E-mail'),
+    taxReportingSection(),
     {
       id: 'funds', title: 'Occupation and source of funds', repeatable: false,
       fields: [
@@ -142,7 +198,7 @@ export const DEMO_INDIVIDUAL: TemplateDefinition = {
 
 export const DEMO_COMPANY: TemplateDefinition = {
   sections: [
-    { id: 'business', title: 'Reason for onboarding', repeatable: false, fields: businessSector() },
+    { id: 'business', title: 'Company Type', repeatable: false, fields: businessSector() },
     {
       id: 'company', title: 'Company details', repeatable: false,
       fields: [
@@ -154,10 +210,13 @@ export const DEMO_COMPANY: TemplateDefinition = {
         ...addressFields('registered_', 'Registered address line'),
         { id: 'business_activity', label: 'Nature of business', type: 'longtext', required: true, dataRole: 'BUSINESS_ACTIVITY' },
         { id: 'ubo_experience', label: 'Experience of the UBOs', type: 'longtext', required: false, help: 'The relevant business and professional experience of the ultimate beneficial owners, in plain words.' },
+        { id: 'tax_id', label: 'Tax Identification Number', type: 'text', required: true, maxLength: 40, requiredUnless: 'tax_na' },
+        yes('tax_na', 'Does not apply'),
         { id: 'contact_email', label: 'Contact e-mail', type: 'email', required: false, dataRole: 'EMAIL' },
-        { id: 'contact_phone', label: 'Contact phone', type: 'text', required: false, maxLength: 30, dataRole: 'PHONE' },
       ],
     },
+    phonesSection(),
+    taxReportingSection(),
     {
       id: 'related_parties', title: 'Related parties (beneficial owners, shareholders, directors, signatories)', repeatable: true, minItems: 1, maxItems: 20,
       fields: [
@@ -168,8 +227,14 @@ export const DEMO_COMPANY: TemplateDefinition = {
         { id: 'ownership_percent', label: 'Ownership %', type: 'number', required: false, min: 0, max: 100, riskRole: 'PARTY_PERCENT' },
         { id: 'nationality', label: 'Nationality', type: 'country', required: true, riskRole: 'PARTY_NATIONALITY' },
         { id: 'country_of_residence', label: 'Country of residence', type: 'country', required: true, riskRole: 'PARTY_RESIDENCE' },
+        { id: 'second_nationality', label: 'Second nationality (if dual national)', type: 'country', required: false },
+        { id: 'residence_type', label: 'Residence type', type: 'select', required: false, options: [{ value: 'permanent_resident', label: 'Permanent resident' }, { value: 'expat', label: 'Expat' }] },
+        { id: 'visa_issue_date', label: 'Visa issue date', type: 'date', required: false, noFuture: true, showIf: { fieldId: 'residence_type', equals: 'expat' } },
+        { id: 'visa_expiry_date', label: 'Visa expiry date', type: 'date', required: false, showIf: { fieldId: 'residence_type', equals: 'expat' } },
         { id: 'date_of_birth', label: 'Date of birth', type: 'date', required: false, noFuture: true },
         { id: 'id_number', label: 'Passport or National ID (no dashes)', type: 'text', required: false, maxLength: 50 },
+        { id: 'tax_id', label: 'Tax Identification Number', type: 'text', required: true, maxLength: 40, requiredUnless: 'tax_na' },
+        yes('tax_na', 'Does not apply'),
       ],
     },
     {

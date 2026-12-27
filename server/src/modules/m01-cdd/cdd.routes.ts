@@ -18,6 +18,7 @@ import { changedFieldKeys, displayLabel, pruneAnswers, validateAnswers } from '.
 import type { TemplateDefinition } from './template.ts';
 import { CUSTOMER_TYPES } from './template.routes.ts';
 import { caseTrail } from './case-trail.ts';
+import { latestDedupe, runDedupe } from './dedupe.ts';
 import { buildPrefillAnswers, readPrefill } from './prefill.ts';
 import { buildCddPdf } from './export-pdf.ts';
 
@@ -135,7 +136,7 @@ export function cddRoutes(deps: Deps): Router {
     const userName = (id: string) => one(db, 'SELECT display_name FROM users WHERE id = ?', id)?.display_name ?? 'unknown';
     return {
       customer: {
-        id: c.id, customerNumber: c.customer_number, customerType: c.customer_type, displayLabel: c.display_label, status: c.status,
+        id: c.id, customerNumber: c.customer_number, cifNumber: c.cif_number ?? null, customerType: c.customer_type, displayLabel: c.display_label, status: c.status,
         rowVersion: c.row_version, createdAt: c.created_at, updatedAt: c.updated_at, createdBy: userName(c.created_by),
         currentRevisionId: c.current_revision_id, approvedRevisionId: c.approved_revision_id,
       },
@@ -314,12 +315,26 @@ export function cddRoutes(deps: Deps): Router {
       run(db, 'DELETE FROM cdd_revision_documents WHERE revision_id = ?', revs[0].id);
       run(db, 'DELETE FROM cdd_documents WHERE customer_id = ?', c.id);
       run(db, 'DELETE FROM cdd_notes WHERE customer_id = ?', c.id);
+      run(db, 'DELETE FROM cdd_dedupe_runs WHERE customer_id = ?', c.id);
       run(db, 'DELETE FROM cdd_revisions WHERE customer_id = ?', c.id);
       run(db, 'DELETE FROM cdd_customers WHERE id = ?', c.id);
       cddAudit(user, 'CDD_DRAFT_DELETED', c.id, { customerNumber: c.customer_number, documents: files.length });
     });
     for (const key of files) { try { store.remove(key); } catch { /* the record is gone; a stray file is harmless */ } }
     res.status(204).end();
+  });
+
+  /** Run Dedupe: is this customer already held? A strong match merges the case under the existing customer number (CIF). */
+  r.post('/:id/dedupe', (req, res) => {
+    const user = currentUser(res);
+    const c = loadCustomer(res, String(req.params.id));
+    if (!user.roles.includes('CDD_MAKER')) throw forbidden('Only a CDD maker can run the duplicate check');
+    if (!['DRAFT', 'RETURNED_FOR_AMENDMENT', 'AMENDMENT_DRAFT'].includes(c.status)) throw conflict('NOT_EDITABLE', 'The duplicate check is run while the case is still being prepared');
+    res.json(runDedupe(db, user, c.id));
+  });
+  r.get('/:id/dedupe', (req, res) => {
+    const c = loadCustomer(res, String(req.params.id));
+    res.json({ result: latestDedupe(db, tenantOf(res), c.id) });
   });
 
   r.get('/:id', (req, res) => {

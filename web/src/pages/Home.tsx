@@ -70,6 +70,7 @@ export function Home() {
   const admin: Tile[] = [];
   if (me.roles.includes('FIRM_ADMIN')) admin.push({ id: 'firm-users', title: 'Users and roles', text: 'Create users, assign roles and reset passwords.', to: '/firm/users' });
   if (me.roles.includes('FIRM_ADMIN')) admin.push({ id: 'firm-holidays', title: 'Public holidays', text: 'Holidays of the head-office country, left out of the turnaround-time clock.', to: '/firm/holidays' });
+  if (me.roles.includes('FIRM_ADMIN')) admin.push({ id: 'firm-appetite', title: 'Risk appetite', text: 'Nationalities the firm restricts or does not deal with.', to: '/firm/risk-appetite' });
   if (me.roles.some((r) => ['READ_ONLY_AUDITOR', 'COMPLIANCE_OFFICER'].includes(r))) admin.push({ id: 'firm-audit', title: 'Audit trail', text: 'A tamper-evident record of what happened and who did it.', to: '/firm/audit' });
   const dev: Tile[] = modules.filter((m) => m.status !== 'IMPLEMENTED').map((m) => ({ id: m.id, title: m.name, text: m.description, to: `/modules/${m.id}`, flag: 'Under development' }));
 

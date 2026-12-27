@@ -49,6 +49,8 @@ export interface RiskRules {
   countryScoreScale?: { label: string; max: number };
   currencyRules: CurrencyRule[];
   sanctionedBanks: SanctionedBank[];
+  /** The firm's own appetite: nationalities it restricts or does not deal with at all, each with the firm's comment. */
+  firmAppetite?: { country: string; level: 'RESTRICTED' | 'PROHIBITED'; comment: string }[];
 }
 
 export interface PartyInput { name: string; nationality: string | null; residence: string | null; percent: number | null }
@@ -61,6 +63,8 @@ export interface RiskInputs {
   /** ISO country codes; null = not available. For a company: country of incorporation / operation. */
   nationality: string | null;
   secondNationality: string | null;
+  /** Any further nationalities (third and later). */
+  extraNationalities?: string[];
   residence: string | null;
   incomeType: 'salaried' | 'self_employed' | null;
   paymentMode: string | null;
@@ -77,6 +81,8 @@ export interface RiskInputs {
   screening: { available: boolean; trueMatch: boolean };
   /** Adverse-media screening: a Compliance Officer recorded a TRUE match. */
   adverseMediaTrue: boolean;
+  /** An adverse-media search has been run for this customer. */
+  adverseMediaRan?: boolean;
 }
 
 /** Where a missing input comes from: the form has no field for it, or the field is unanswered. */
@@ -139,11 +145,12 @@ export function assess(inp: RiskInputs, rules: RiskRules, name: (code: string) =
   need('CURRENCY', 'Currency of the dealing', inp.currency);
   need('SANCTIONED_FLOWS', 'Earns or remits money to/from a sanctioned country', inp.sanctionedFlows);
   need('PEP', 'Politically exposed person', inp.pep);
-  need('ADVERSE_NEWS', 'Adverse news about the customer', inp.adverseNews);
+  // Adverse news is read from the screening result, so a form without the question does not hold the assessment up.
+  if (present.ADVERSE_NEWS !== false) need('ADVERSE_NEWS', 'Adverse news about the customer', inp.adverseNews);
   if (company && inp.parties.length === 0) missing.push({ key: 'PARTIES', label: 'Owners and beneficial owners of the company', reason: present.PARTIES === false ? 'NO_FIELD_IN_FORM' : 'NOT_ANSWERED' });
   if (company) inp.parties.forEach((p, i) => { if (!p.nationality || !p.residence) missing.push({ key: `PARTY_${i}`, label: `Nationality and country of residence of ${p.name || `owner ${i + 1}`}`, reason: present.PARTY_NATIONALITY === false || present.PARTY_RESIDENCE === false ? 'NO_FIELD_IN_FORM' : 'NOT_ANSWERED' }); });
 
-  const nationalities = [inp.nationality, inp.secondNationality].filter((c): c is string => !!c);
+  const nationalities = [inp.nationality, inp.secondNationality, ...(inp.extraNationalities ?? [])].filter((c): c is string => !!c);
   const linked = new Set<string>([...nationalities, ...(inp.residence ? [inp.residence] : []), ...(inp.originCountry ? [inp.originCountry] : []),
     ...inp.parties.flatMap((p) => [p.nationality, p.residence].filter((c): c is string => !!c))]);
 
@@ -191,10 +198,15 @@ export function assess(inp: RiskInputs, rules: RiskRules, name: (code: string) =
   const overrides: Override[] = [];
   const add = (key: string, label: string, triggered: boolean | null, rating: Rating, note: string) =>
     overrides.push({ key, label, triggered, rating: triggered ? rating : null, note: triggered ? note : '' });
+  const appetite = (rules.firmAppetite ?? []).filter((a) => nationalities.includes(a.country));
+  add('FIRM_APPETITE', "The customer's nationality is outside the firm's risk appetite", appetite.length > 0, appetite.some((a) => a.level === 'PROHIBITED') ? 'PROHIBITED' : 'RESTRICTED',
+    appetite.map((a) => `${name(a.country)}: ${a.level === 'PROHIBITED' ? 'prohibited' : 'restricted'} by the firm. ${a.comment}`).join(' | '));
   add('SANCTIONED_FLOWS', 'Earns or remits money to/from a sanctioned country', inp.sanctionedFlows, 'RESTRICTED', 'Answered Yes in the CDD form');
   add('PEP', 'Customer is a politically exposed person (PEP)', inp.pep, 'RESTRICTED', 'Answered Yes in the CDD form');
-  add('ADVERSE_NEWS', 'Adverse news or adverse media about the customer', inp.adverseNews === null ? (inp.adverseMediaTrue ? true : null) : inp.adverseNews || inp.adverseMediaTrue, 'RESTRICTED',
+  add('ADVERSE_NEWS', 'Adverse news or adverse media about the customer', inp.adverseNews === null ? (inp.adverseMediaTrue ? true : inp.adverseMediaRan ? false : null) : inp.adverseNews || inp.adverseMediaTrue, 'RESTRICTED',
     inp.adverseMediaTrue ? 'The adverse-media search found articles the AI judged to be about the customer' : 'Answered Yes in the CDD form');
+  const adverseUnknown = overrides.find((o) => o.key === 'ADVERSE_NEWS' && o.triggered === null);
+  if (adverseUnknown) adverseUnknown.note = 'Screening has not been run for this customer, so adverse media was not checked. Run Screening first.';
   add('CASH', 'Payment in cash', inp.paymentMode === null && inp.cashUse === null ? null : inp.paymentMode === 'cash' || inp.cashUse === true, 'RESTRICTED', 'Cash is used for part or all of the amount');
   const currencyHit = inp.currency ? rules.currencyRules.filter((c) => c.currency === inp.currency && linked.has(c.country)) : [];
   add('CURRENCY', 'Dealing in a restricted currency of a linked country', inp.currency ? currencyHit.length > 0 : null,

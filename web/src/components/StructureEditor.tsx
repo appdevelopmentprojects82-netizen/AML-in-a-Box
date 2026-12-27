@@ -9,7 +9,7 @@ export interface TreeNode {
   id: string; parentId: string | null; name: string; kind: 'person' | 'company' | 'placeholder' | 'blank';
   role: string; percent: string; nationality: string; detail: string; edge: 'ownership' | 'management' | 'missing';
 }
-export const BOX_W = 190, BOX_H = 104, GAP_X = 24, GAP_Y = 56;
+export const BOX_W = 236, BOX_H = 128, GAP_X = 36, GAP_Y = 70;
 
 /** Same layout as the server uses for the PDF: leaves take consecutive slots, parents are centred over their children. */
 export function layoutTree(nodes: TreeNode[]) {

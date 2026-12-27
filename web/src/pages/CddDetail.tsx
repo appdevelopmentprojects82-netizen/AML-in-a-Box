@@ -53,6 +53,7 @@ export function CddDetail() {
   const [risk, setRisk] = useState<any>(null);
   /** True when an answer was changed (or filled in by the screening) after the assessment shown was run. */
   const [riskStale, setRiskStale] = useState(false);
+  const [dedupe, setDedupe] = useState<any>(null);
   const [structure, setStructure] = useState<{ nodes: TreeNode[]; missing: string[] } | null>(null);
   const [busy, setBusy] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
@@ -151,6 +152,25 @@ export function CddDetail() {
         newHints[`${sg.sectionId}.${sg.fieldId}`] = { confidence: sg.confidence, warnings: sg.warnings, source: sg.source, verified: sg.verifiedByMrz };
         filled++;
       }
+      // One entry per nationality, read from the passports and national IDs: an entry of the same nationality is completed, a new nationality is added.
+      let natAdded = 0;
+      for (const rp of (r.repeats ?? []) as { sectionId: string; items: { values: Record<string, string>; confidence: number; source: string; warnings: string[] }[] }[]) {
+        const sec = def.sections.find((x) => x.id === rp.sectionId); if (!sec) continue;
+        const natF = sec.fields.find((f) => f.riskRole === 'HOLDER_NATIONALITY')!.id;
+        const used = (it: any) => it && Object.keys(it).some((k) => k !== '_id' && it[k] !== '' && it[k] != null);
+        let list: any[] = (Array.isArray(next[sec.id]) ? next[sec.id] : []).map((it: any) => ({ ...it }));
+        rp.items.forEach((found) => {
+          const have = list.find((it) => it[natF] && it[natF] === found.values[natF]);
+          const target = have ?? list.find((it) => !used(it)) ?? (() => { const it: any = { _id: newItemId() }; list.push(it); natAdded++; return it; })();
+          if (!have && !list.includes(target)) list.push(target);
+          const at = list.indexOf(target);
+          for (const [fid, v] of Object.entries(found.values)) {
+            if (target[fid] === undefined || target[fid] === '' || target[fid] === null) { target[fid] = v; newHints[`${sec.id}[${at}].${fid}`] = { confidence: found.confidence, warnings: found.warnings, source: found.source, verified: false }; filled++; }
+            else kept++;
+          }
+        });
+        next[sec.id] = list;
+      }
       let added = 0;
       const partySection = def.sections.find((x) => x.repeatable && x.fields.some((f) => f.dataRole === 'PARTY_NAME'));
       if (partySection && r.parties.length) {
@@ -183,7 +203,7 @@ export function CddDetail() {
         next[partySection.id] = existing;
       }
       setAnswers(next); setDirty(true); setHints(newHints); setFill(r);
-      setMsg(`Filled ${filled} field(s)${added ? ` and added ${added} related part${added === 1 ? 'y' : 'ies'} (owners, directors and signatories named in the documents)` : ''} from the documents${kept ? `; ${kept} field(s) you had already filled were left alone` : ''}.${r.otherNames?.length ? ` Also named, with no matching role on the form: ${r.otherNames.map((x: any) => `${x.name} (${x.role})`).join(', ')}.` : ''} Check every value against the document, then save. People added from an identity document need their role chosen.`);
+      setMsg(`Filled ${filled} field(s)${natAdded ? `, added ${natAdded} nationalit${natAdded === 1 ? 'y' : 'ies'}` : ''}${added ? ` and added ${added} related part${added === 1 ? 'y' : 'ies'} (owners, directors and signatories named in the documents)` : ''} from the documents${kept ? `; ${kept} field(s) you had already filled were left alone` : ''}.${r.otherNames?.length ? ` Also named, with no matching role on the form: ${r.otherNames.map((x: any) => `${x.name} (${x.role})`).join(', ')}.` : ''} Check every value against the document, then save. People added from an identity document need their role chosen.`);
     } catch (e) { fail(e); } finally { setBusy(''); }
   };
   const runScreening = async () => {
@@ -192,16 +212,8 @@ export function CddDetail() {
       if (dirty && !(await saveDraft())) return;
       const r = await api('POST', '/firm/sanctions/screen-customer', { customerId: c.id });
       setScreen(r);
-      // "Is there adverse news about the customer?" is answered from the public-domain search: Yes when it found articles about this person, No when it found none.
-      const st = r?.adverseMedia?.status;
-      const sec = def.sections.find((x) => !x.repeatable && x.fields.some((f) => f.riskRole === 'ADVERSE_NEWS'));
-      const fld = sec?.fields.find((f) => f.riskRole === 'ADVERSE_NEWS');
-      if (sec && fld && (st === 'POTENTIAL_ADVERSE' || st === 'CLEAR') && editing) {
-        const next = { ...answers, [sec.id]: { ...(answers[sec.id] ?? {}), [fld.id]: st === 'POTENTIAL_ADVERSE' } };
-        const saved = await run(() => api('PATCH', `${base}/draft`, { answers: next, expectedRowVersion: c.rowVersion }), `“${fld.label}” was filled in from the screening result: ${st === 'POTENTIAL_ADVERSE' ? 'Yes' : 'No'}. You can change it.`);
-        if (!saved) setAnswers(next);
-        setRiskStale(true);
-      }
+      // Adverse news is read from this screening by the risk assessment, so a rating made before it is out of date.
+      setRiskStale(true);
     } catch (e) { fail(e); } finally { setBusy(''); }
   };
   /** Draws the structure of a company case from its owners, directors and signatories. Not saved: it is a working picture to check and correct. */
@@ -234,6 +246,15 @@ export function CddDetail() {
       if (!r.created) setMsg('Nothing has changed since the last assessment, so the result below is the current one.');
     } catch (e) { fail(e); } finally { setBusy(''); }
   };
+  /** Run Dedupe: finds the customer among those already held; a strong match merges the case under that customer number (CIF). */
+  const runDedupe = async () => {
+    setError(null); setMsg(''); setBusy('dedupe');
+    try {
+      if (dirty && !(await saveDraft())) return;
+      const r = await api('POST', `${base}/dedupe`, {});
+      setDedupe(r); await load();
+    } catch (e) { fail(e); } finally { setBusy(''); }
+  };
   const decide = (action: 'approve' | 'return' | 'reject') => {
     const text = { approve: 'Approve this revision?', return: 'Return this record to the maker for amendment?', reject: 'Reject this record? Rejection is final.' }[action];
     if (!window.confirm(text)) return;
@@ -246,6 +267,7 @@ export function CddDetail() {
         <div>
           <div className="crumbs"><Link to="/queue">My queue</Link> · <Link to="/cdd-dashboard">Onboarding dashboard</Link> /</div>
           <h1>{c.customerNumber}{c.displayLabel ? ` · ${c.displayLabel}` : ''}</h1>
+          {c.cifNumber && <div className="small" style={{ marginBottom: 4 }}><span className="badge APPROVED">CIF {c.cifNumber}</span> <span className="muted">This case is held under customer number {c.cifNumber}.</span></div>}
           <span className={`badge ${c.status}`}>{label(c.status)}</span>{' '}
           <span className="muted">{label(c.customerType)} · revision {rev.revisionNo}{rev.isCurrent ? '' : ' (earlier revision, read-only)'} · {rev.template.name} v{rev.template.version}</span>
         </div>
@@ -332,7 +354,7 @@ export function CddDetail() {
           )}
 
           {rev.isCurrent && has('M03') && p.canEdit && (
-            <div className="card checks-card">
+            <div className="card checks-card" id="risk-card">
               <h2>Risk assessment</h2>
               <p className="muted small">Rates this customer Low, Medium, High or Restricted from the answers on this page, the country risk table, payment mode, currency and the screening result. Before submission this is a preview; the official rating is made when the case is submitted.</p>
               <button className="primary" onClick={runRisk} disabled={busy === 'risk'}>{busy === 'risk' ? 'Assessing…' : 'Run Risk Assessment'}</button>
@@ -388,6 +410,23 @@ export function CddDetail() {
               {has('M02') && (
                 <div className="side-step">
                   <button className="primary block" onClick={runScreening} disabled={busy === 'screen'} title="UN, UAE, OFAC, EU and UK lists, internal watchlist and public adverse media.">{busy === 'screen' ? 'Screening… (can take a minute)' : 'Run Screening'}</button>
+                </div>
+              )}
+              {has('M03') && rev.isCurrent && p.canEdit && (
+                <div className="side-step">
+                  <button className="primary block" onClick={async () => { await runRisk(); document.getElementById('risk-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} disabled={busy === 'risk'} title="Rates the customer from the answers, the country risk table, payment mode, currency and the screening result.">{busy === 'risk' ? 'Assessing…' : 'Run Risk Assessment'}</button>
+                </div>
+              )}
+              {rev.isCurrent && p.canEdit && (
+                <div className="side-step">
+                  <button className="block" onClick={runDedupe} disabled={busy === 'dedupe'} title="Checks whether this customer, or an owner or director on this case, is already held. A strong match puts the case under the existing customer number (CIF).">{busy === 'dedupe' ? 'Checking…' : 'Run Dedupe'}</button>
+                  {dedupe && (
+                    <div className="small" style={{ marginTop: 8 }}>
+                      <div className={dedupe.merged ? 'hint' : 'hint warn'}>{dedupe.note}</div>
+                      {dedupe.matches.map((m: any) => <div key={m.customerId} className="muted">{m.strength === 'STRONG' ? 'Match' : 'Possible'}: <b>{m.customerNumber}</b> {m.name}<div>{m.reasons.join('; ')}</div></div>)}
+                      {dedupe.parties.map((p2: any, i: number) => <div key={i} className="muted">{p2.role ? `${p2.role} ` : ''}<b>{p2.name}</b> is already a customer: {p2.matches.map((m: any) => `${m.customerNumber} (${m.name})`).join(', ')}</div>)}
+                    </div>
+                  )}
                 </div>
               )}
               {c.customerType === 'COMPANY' && has('M16') && (

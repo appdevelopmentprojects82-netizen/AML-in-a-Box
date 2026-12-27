@@ -1,3 +1,4 @@
+import { listAppetite, removeAppetite, saveAppetite } from '../modules/m03-risk/appetite.ts';
 import { Router } from 'express';
 import { all, newId, now, run } from './db.ts';
 import type { Db } from './db.ts';
@@ -43,6 +44,10 @@ export function firmPlatformRoutes(deps: Deps): Router {
   });
 
   // -- public holidays of the head-office country (kept by the firm administrator; read by everyone in the firm)
+  // The firm's risk appetite: nationalities it restricts or prohibits, with the firm's comment. Used by risk assessments and screening.
+  r.get('/risk-appetite', requireRole('FIRM_ADMIN', 'CDD_MAKER', 'CDD_CHECKER', 'BUSINESS_HEAD', 'COMPLIANCE_OFFICER', 'READ_ONLY_AUDITOR'), (_req, res) => res.json({ items: listAppetite(db, tenantOf(res)) }));
+  r.post('/risk-appetite', admin, (req, res) => res.status(201).json(saveAppetite(db, currentUser(res), req.body)));
+  r.delete('/risk-appetite/:id', admin, (req, res) => { removeAppetite(db, currentUser(res), String(req.params.id)); res.status(204).end(); });
   r.get('/holidays', (_req, res) => {
     res.json(all(db, 'SELECT id, holiday_date, name FROM firm_holidays WHERE org_id = ? ORDER BY holiday_date', tenantOf(res)).map((h) => ({ id: h.id, date: h.holiday_date, name: h.name })));
   });

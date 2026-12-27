@@ -32,6 +32,7 @@ export const countryName = (code: string): string => { try { return regions.of(c
 export interface RulesInForce {
   version: number; sanctioned: string[]; highRisk: string[]; sanctionedSource: string; highRiskSource: string; updatedAt: string;
   countryRatings: Record<string, 'LOW' | 'MEDIUM' | 'HIGH'>; countryScores: Record<string, number>; countryScoreScale: { label: string; max: number }; currencyRules: CurrencyRule[]; sanctionedBanks: SanctionedBank[];
+  firmAppetite: { country: string; level: 'RESTRICTED' | 'PROHIBITED'; comment: string }[];
 }
 
 function seed(db: Db, orgId: string) {
@@ -52,6 +53,7 @@ export function rulesFor(db: Db, orgId: string): RulesInForce {
     countryRatings: countryRatingsMap(db), countryScores: countryScoresMap(db), countryScoreScale: scoreScale(db),
     currencyRules: all(db, 'SELECT * FROM m03_currency_rules ORDER BY country_code, currency').map((c) => ({ country: c.country_code, currency: c.currency, rating: c.rating, note: c.note })),
     sanctionedBanks: all(db, 'SELECT * FROM m03_sanctioned_banks WHERE active = 1 ORDER BY country_code, name').map((b) => ({ name: b.name, country: b.country_code })),
+    firmAppetite: all(db, 'SELECT country_code, level, comment FROM firm_risk_appetite WHERE org_id = ? ORDER BY country_code', orgId).map((a) => ({ country: a.country_code, level: a.level, comment: a.comment })),
   };
 }
 

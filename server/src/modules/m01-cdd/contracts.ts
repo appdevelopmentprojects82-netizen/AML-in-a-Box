@@ -5,7 +5,7 @@ import type { DocumentStore } from './documents.ts';
 import { caseTrail } from './case-trail.ts';
 import type { TrailEntry } from './case-trail.ts';
 import { show } from './export-pdf.ts';
-import { PARTY_ROLES, RISK_ROLES, shown } from './template.ts';
+import { HOLDER_ROLES, PARTY_ROLES, RISK_ROLES, shown } from './template.ts';
 import type { DataRole } from './template.ts';
 
 /**
@@ -181,7 +181,12 @@ function contactsOf(def: any, answers: any): { emails: string[]; phones: string[
   const emails: string[] = [];
   const phones: string[] = [];
   for (const s of def.sections ?? []) {
-    if (s.repeatable) continue;
+    if (s.repeatable) {
+      if (!(s.fields ?? []).some((f: any) => f.dataRole === 'PHONE_NUMBER')) continue;
+      const codeF = s.fields.find((f: any) => f.dataRole === 'PHONE_CODE'); const numF = s.fields.find((f: any) => f.dataRole === 'PHONE_NUMBER');
+      for (const item of Array.isArray(answers?.[s.id]) ? answers[s.id] : []) { const n = item?.[numF.id]; if (typeof n === 'string' && n) phones.push(`${codeF && typeof item?.[codeF.id] === 'string' && item[codeF.id] ? '+' + item[codeF.id] : ''}${n}`); }
+      continue;
+    }
     for (const f of s.fields ?? []) {
       const v = answers?.[s.id]?.[f.id];
       if (typeof v !== 'string' || !v.trim()) continue;
@@ -292,6 +297,8 @@ export interface CddRiskInputsV1 {
   parties: { id: string; name: string; nationality: string | null; residence: string | null; percent: number | null }[];
   /** Which owner roles the template has a field for. */
   partyRolesPresent: Record<string, boolean>;
+  /** Every nationality the customer holds, from a repeatable list of nationalities when the form has one (the first two also fill the NATIONALITY and SECOND_NATIONALITY roles). */
+  nationalities: string[];
 }
 
 export function getCddRiskInputsV1(db: Db, orgId: string, customerId: string, revisionId?: string): CddRiskInputsV1 | null {
@@ -299,7 +306,8 @@ export function getCddRiskInputsV1(db: Db, orgId: string, customerId: string, re
   const c = one(db, 'SELECT * FROM cdd_customers WHERE id = ? AND org_id = ?', customerId, orgId);
   if (!c) return null;
   const roles: CddRiskInputsV1['roles'] = {};
-  for (const role of RISK_ROLES.filter((x) => !PARTY_ROLES.includes(x))) {
+  const nationalities: string[] = [];
+  for (const role of RISK_ROLES.filter((x) => !PARTY_ROLES.includes(x) && !HOLDER_ROLES.includes(x))) {
     roles[role] = { present: false, answered: false, value: null };
   }
   const parties: CddRiskInputsV1['parties'] = [];
@@ -313,6 +321,13 @@ export function getCddRiskInputsV1(db: Db, orgId: string, customerId: string, re
     const answers = JSON.parse(rev.answers);
     for (const s of JSON.parse(rev.definition).sections) {
       if (s.repeatable) {
+        const holderField = s.fields.find((f: any) => f.riskRole === 'HOLDER_NATIONALITY');
+        if (holderField) {
+          for (const item of Array.isArray(answers?.[s.id]) ? answers[s.id] : []) { const v = item?.[holderField.id]; if (typeof v === 'string' && v && !nationalities.includes(v)) nationalities.push(v); }
+          roles.NATIONALITY = { present: true, answered: nationalities.length > 0, value: nationalities[0] ?? null };
+          roles.SECOND_NATIONALITY = { present: true, answered: nationalities.length > 1, value: nationalities[1] ?? null };
+          continue;
+        }
         const nameField = s.fields.find((f: any) => f.dataRole === 'PARTY_NAME');
         const roleField = (r: string) => s.fields.find((f: any) => f.riskRole === r);
         for (const r of PARTY_ROLES) if (roleField(r)) partyRolesPresent[r] = true;
@@ -336,7 +351,7 @@ export function getCddRiskInputsV1(db: Db, orgId: string, customerId: string, re
   return {
     contract: 'CddRiskInputs.v1', customerId: c.id, customerNumber: c.customer_number, customerType: c.customer_type, status: c.status,
     revision: rev ? { id: rev.id, revisionNo: rev.revision_no, state: rev.state, submittedAt: rev.submitted_at, approvedAt: rev.state === 'APPROVED' ? rev.closed_at : null, templateVersion: rev.tv } : null,
-    roles, parties, partyRolesPresent,
+    roles, parties, partyRolesPresent, nationalities,
   };
 }
 
@@ -359,6 +374,8 @@ export interface CddIdentityV1 {
   countries: { nationality: string | null; secondNationality: string | null; residence: string | null };
   parties: { name: string; role: string; percent: number | null; nationality: string | null; residence: string | null }[];
   name: string;
+  /** Everything held on the customer that can identify them: every nationality, passport, national ID and phone number on the form. */
+  all: { nationalities: string[]; passports: string[]; nationalIds: string[]; phones: string[]; emails: string[] };
 }
 
 function identityOf(db: Db, c: any): CddIdentityV1 {
@@ -369,8 +386,29 @@ function identityOf(db: Db, c: any): CddIdentityV1 {
   const data: CddIdentityV1['data'] = {};
   const countries: CddIdentityV1['countries'] = { nationality: null, secondNationality: null, residence: null };
   const parties: CddIdentityV1['parties'] = [];
+  const all_: CddIdentityV1['all'] = { nationalities: [], passports: [], nationalIds: [], phones: [], emails: [] };
+  const push = (list: string[], v: unknown) => { if (typeof v === 'string' && v.trim() && !list.includes(v.trim())) list.push(v.trim()); };
   for (const s of def.sections) {
     if (s.repeatable) {
+      const roleOf = (item: any, role: string) => { const f = s.fields.find((x: any) => x.dataRole === role || x.riskRole === role); return f ? item?.[f.id] : undefined; };
+      if (s.fields.some((f: any) => f.riskRole === 'HOLDER_NATIONALITY')) {
+        // The customer's nationalities: the first one fills the single-value fields the rest of the system reads; every one is kept in `all`.
+        for (const item of Array.isArray(answers[s.id]) ? answers[s.id] : []) {
+          push(all_.nationalities, roleOf(item, 'HOLDER_NATIONALITY')); push(all_.passports, roleOf(item, 'PASSPORT_NUMBER')); push(all_.nationalIds, roleOf(item, 'NATIONAL_ID_NUMBER'));
+          for (const dr of ['PASSPORT_NUMBER', 'PASSPORT_ISSUE_DATE', 'PASSPORT_EXPIRY_DATE', 'NATIONAL_ID_NUMBER', 'NATIONAL_ID_ISSUE_DATE', 'NATIONAL_ID_EXPIRY_DATE'] as DataRole[]) {
+            const v = roleOf(item, dr); if (typeof v === 'string' && v && data[dr] === undefined) data[dr] = v;
+          }
+        }
+        countries.nationality = all_.nationalities[0] ?? null; countries.secondNationality = all_.nationalities[1] ?? null;
+        continue;
+      }
+      if (s.fields.some((f: any) => f.dataRole === 'PHONE_NUMBER')) {
+        for (const item of Array.isArray(answers[s.id]) ? answers[s.id] : []) {
+          const code = roleOf(item, 'PHONE_CODE'); const num = roleOf(item, 'PHONE_NUMBER');
+          if (typeof num === 'string' && num) { const full = `${typeof code === 'string' && code ? '+' + code : ''}${num}`; push(all_.phones, full); if (data.PHONE === undefined) data.PHONE = full; }
+        }
+        continue;
+      }
       const nameF = s.fields.find((f: any) => f.dataRole === 'PARTY_NAME');
       if (!nameF) continue; // a repeatable section that is not a list of people (for example the sources of income) holds no related parties
       const roleF = s.fields.find((f: any) => f.id === 'party_role' || /role/.test(f.id));
@@ -388,14 +426,20 @@ function identityOf(db: Db, c: any): CddIdentityV1 {
       const v = answers[s.id]?.[f.id];
       if (v === undefined || v === null || v === '') continue;
       if (f.dataRole && typeof v === 'string') data[f.dataRole as DataRole] = v;
+      if (f.dataRole === 'PASSPORT_NUMBER') push(all_.passports, v);
+      if (f.dataRole === 'NATIONAL_ID_NUMBER' || f.dataRole === 'RESIDENT_ID_NUMBER') push(all_.nationalIds, v);
+      if (f.dataRole === 'PHONE') push(all_.phones, v);
+      if (f.dataRole === 'EMAIL') push(all_.emails, v);
+      if (f.riskRole === 'NATIONALITY') push(all_.nationalities, v);
       if (f.riskRole === 'NATIONALITY') countries.nationality = v;
       else if (f.riskRole === 'SECOND_NATIONALITY') countries.secondNationality = v;
       else if (f.riskRole === 'RESIDENCE_COUNTRY') countries.residence = v;
     }
   }
+  if (data.NATIONAL_ID_NUMBER === undefined && data.RESIDENT_ID_NUMBER) data.NATIONAL_ID_NUMBER = data.RESIDENT_ID_NUMBER;
   const name = data.FULL_NAME ?? data.COMPANY_NAME ?? c.display_label ?? '';
   return { contract: 'CddIdentity.v1', customerId: c.id, customerNumber: c.customer_number, customerType: c.customer_type, status: c.status, approved: !!c.approved_revision_id,
-    createdAt: c.created_at, data, countries, parties, name };
+    createdAt: c.created_at, data, countries, parties, name, all: all_ };
 }
 
 export function listCddIdentitiesV1(db: Db, orgId: string): CddIdentityV1[] {

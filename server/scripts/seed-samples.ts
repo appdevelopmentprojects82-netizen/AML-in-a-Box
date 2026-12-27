@@ -128,12 +128,15 @@ try {
       const id: string = created.body.customer.id;
       const answers = {
         business: { business_sector: 'real_estate', re_transaction: 'purchase', re_property_type: 'residential' },
-        identity: {
-          full_name: NAME, date_of_birth: '1988-04-12', place_of_birth: 'Lahore, Pakistan', nationality: 'PK', country_of_residence: 'AE',
-          passport_number: 'AB1234567', passport_issue_date: '2022-03-15', passport_expiry_date: '2032-03-14',
-          national_id_number: '3520112345671', national_id_issue_date: '2021-06-01', national_id_expiry_date: '2031-05-31',
-          email: 'zain.qureshi@example.com', phone: '+971501234567', address_line1: 'Apartment 1204, Marina Heights Tower', address_line2: 'Dubai Marina', city: 'Dubai', state: 'Dubai', address_country: 'AE',
-        },
+        identity: { full_name: NAME, date_of_birth: '1988-04-12', place_of_birth: 'Lahore, Pakistan' },
+        nationalities: [{
+          _id: 'nat-pk', nationality: 'PK', passport_number: 'AB1234567', passport_issue_date: '2022-03-15', passport_expiry_date: '2032-03-14',
+          national_id_number: '3520112345671', national_id_issue_date: '2021-06-01', national_id_expiry_date: '2031-05-31', tax_id: 'PK-NTN-1234567',
+        }],
+        residency: { residence_type: 'expat', country_of_residence: 'AE', visa_issue_date: '2023-02-01', visa_expiry_date: '2028-01-31' },
+        phones: [{ _id: 'ph-1', phone_code: '971', phone_number: '501234567' }],
+        contact: { email: 'zain.qureshi@example.com', address_line1: 'Apartment 1204, Marina Heights Tower', address_line2: 'Dubai Marina', city: 'Dubai', state: 'Dubai', address_country: 'AE', corr_same: true },
+        tax_reporting: { fatca_obtained: true, crs_obtained: true },
         funds: {
           occupation: 'Sales Manager', income_type: 'salaried', employer: 'Gulf Trading Co LLC',
           annual_income_currency: 'AED', monthly_salary: 32000, estimated_wealth: 1500000,
@@ -144,7 +147,7 @@ try {
           purpose: 'Buying a one-bedroom apartment in Dubai Marina to live in, paid by bank transfer from savings.', payment_mode: 'bank_transfer', currency: 'AED',
           origin_bank: 'Emirates NBD', origin_country: 'AE', sanctioned_region: false,
         },
-        risk_questions: { sanctioned_flows: false, adverse_news: false, cash_use: false, pep_declared: false },
+        risk_questions: { sanctioned_flows: false, cash_use: false, pep_declared: false },
       };
       const saved = await maker.req('PATCH', `/firm/cdd/${id}/draft`, { answers, expectedRowVersion: created.body.customer.rowVersion });
       if (saved.status !== 200) throw new Error(`draft failed: ${JSON.stringify(saved.body)}`);
