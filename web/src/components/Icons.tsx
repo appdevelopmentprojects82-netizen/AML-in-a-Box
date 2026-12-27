@@ -27,4 +27,7 @@ export function Icon({ name, size = 26 }: { name: string; size?: number }) {
 export const Arrow = ({ size = 16 }: { size?: number }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>;
 export const Sparkle = () => <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z" /></svg>;
 export const Bell = () => <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a6 6 0 0 0-6 6c0 6.5-3 8.5-3 8.5h18S18 14.5 18 8a6 6 0 0 0-6-6z" /><path d="M10 20a2 2 0 0 0 4 0z" /></svg>;
-export const Mark = ({ size = 38 }: { size?: number }) => <svg width={size} height={size} viewBox="0 0 40 40" role="img" aria-label="Kestrel Intelligence"><rect x="1" y="1" width="38" height="38" rx="12" fill="#2E3138" /><path d="M7 25 20 11l13 14-13-5z" fill="#1AA3B8" /><path d="M20 20v9" stroke="#FFFFFF" strokeWidth="2.6" strokeLinecap="round" /></svg>;
+/** The Kestrel Intelligence logo (3D "relief" version, for light backgrounds). `mark` is the bird alone; the others include the name. */
+export const Mark = ({ height = 46, layout = 'horizontal' }: { height?: number; layout?: 'horizontal' | 'stacked' | 'mark' }) => (
+  <img src={`/brand/kestrel-${layout === 'mark' ? 'mark' : `logo-${layout}`}.png`} alt="Kestrel Intelligence" height={height} style={{ height, width: 'auto', display: 'block' }} />
+);

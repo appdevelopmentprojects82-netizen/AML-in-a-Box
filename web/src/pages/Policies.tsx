@@ -17,7 +17,7 @@ export function PoliciesPage() {
   const fileRef = useRef<HTMLInputElement>(null);
   const load = useCallback(() => { if (enabled) api('GET', '/firm/policies').then(setD).catch(setError); }, [enabled]);
   useEffect(() => { load(); }, [load]);
-  const head = <div className="head"><div><h1>Policies &amp; Procedures</h1><div className="muted">The firm's central library of policies and procedures. The newest version of each is at the top of its category.</div></div></div>;
+  const head = <div className="head"><div><h1>Policies &amp; Procedures</h1></div></div>;
   if (!enabled) return <>{head}<div className="notice info">This module is not enabled for your firm.</div></>;
 
   const act = async (fn: () => Promise<any>, ok: string) => { setError(null); setMsg(''); try { await fn(); setMsg(ok); load(); return true; } catch (e) { setError(e); return false; } };

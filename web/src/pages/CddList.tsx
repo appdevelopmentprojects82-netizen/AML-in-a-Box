@@ -70,7 +70,7 @@ export function CddDashboard() {
   return (
     <>
       <div className="head">
-        <div><h1>Onboarding dashboard</h1><div className="muted">All cases, including the completed ones, that your role may see. Your current work is in your queue.</div></div>
+        <div><h1>Onboarding dashboard</h1></div>
         <div className="row">
           {me.roles.some((r) => ['CDD_MAKER', 'CDD_CHECKER', 'BUSINESS_HEAD', 'COMPLIANCE_OFFICER'].includes(r)) && <Link className="btn gold" to="/queue">My queue</Link>}
         </div>

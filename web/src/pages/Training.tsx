@@ -27,7 +27,7 @@ export function TrainingPage() {
   }, [enabled, q, from, to]);
   useEffect(() => { const t = setTimeout(load, 150); return () => clearTimeout(t); }, [load]);
 
-  const head = <div className="head"><div><h1>Training Records</h1><div className="muted">The firm's record of staff training. Add a record with the + button, or upload a filled Excel template. Records are grouped by the year the training was completed, and are kept: they cannot be changed or deleted.</div></div></div>;
+  const head = <div className="head"><div><h1>Training Records</h1></div></div>;
   if (!enabled) return <>{head}<div className="notice info">This module is not enabled for your firm.</div></>;
 
   const add = async (e: FormEvent) => {

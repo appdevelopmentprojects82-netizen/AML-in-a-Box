@@ -40,7 +40,7 @@ export function GoamlPage() {
     return () => clearTimeout(t);
   }, [cq, customer]);
 
-  const head = <div className="head"><div><h1>goAML Reporting</h1><div className="muted">Prepare SAR, STR, CNMR, PNMR, DPMSR and REAR reports. A maker prepares each one and a checker approves it. Approved reports are downloaded as Word or PDF and keyed into goAML. Nothing here is filed for you.</div></div></div>;
+  const head = <div className="head"><div><h1>goAML Reporting</h1></div></div>;
   if (!enabled) return <>{head}<div className="notice info">This module is not enabled for your firm.</div></>;
   const reload = () => api('GET', `/firm/goaml?status=${status}&code=${code}&q=${encodeURIComponent(q)}`).then((r) => setD(r.items)).catch(setError);
   const deleteDraft = async (r: any) => {

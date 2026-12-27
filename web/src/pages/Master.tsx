@@ -26,7 +26,7 @@ export function OrgList() {
   };
   return (
     <>
-      <div className="head"><div><h1>Organizations</h1><div className="muted">Subscribing firms. Configuration only: the Master Configurer has no access to any firm's CDD records or documents.</div></div></div>
+      <div className="head"><div><h1>Organizations</h1></div></div>
       <ErrorNote error={error} />
       <div className="card">
         <table>
@@ -209,7 +209,7 @@ export function MasterAudit() {
   useEffect(() => { api('GET', '/master/audit').then(setEvents).catch(setError); }, []);
   return (
     <>
-      <div className="head"><div><h1>Configuration history</h1><div className="muted">Latest 200 configuration changes across organizations, with actor, time and previous/new values. Firm CDD activity is not visible here.</div></div></div>
+      <div className="head"><div><h1>Configuration history</h1></div></div>
       <ErrorNote error={error} />
       <div className="card"><AuditTable events={events} showOrg /></div>
     </>

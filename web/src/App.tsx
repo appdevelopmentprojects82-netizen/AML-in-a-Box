@@ -58,7 +58,7 @@ function Login({ onDone }: { onDone: () => Promise<void> }) {
   return (
     <div className="login-wrap"><div className="login">
       <div className="card">
-        <div className="logo"><Mark size={44} /><div><div className="brand__name" style={{ fontSize: 16 }}>KESTREL INTELLIGENCE</div><div className="brand__tagline">Smart AML &amp; governance</div></div></div>
+        <div className="logo"><Mark layout="stacked" height={150} /><div className="brand__tagline">Smart AML &amp; Governance</div></div>
         <p className="muted">Sign in</p>
         <ErrorNote error={error} />
         <form onSubmit={submit}>
@@ -218,8 +218,7 @@ function Shell({ children }: { children: ReactNode }) {
         <header className="topbar">
           <div className="topleft">
             <NavLink to="/home" className="brand" aria-label="Home">
-              <Mark />
-              <span><span className="brand__name">KESTREL INTELLIGENCE</span><br /><span className="brand__tagline">{me.isMaster ? 'Vendor · Master Configurer' : `Smart AML & governance · ${me.orgName}`}</span></span>
+              <span className="brandstack"><Mark height={58} /><span className="brand__tagline">{me.isMaster ? 'Vendor · Master Configurer' : 'Smart AML & Governance'}</span></span>
             </NavLink>
             {!home && <NavLink to="/home" className="homebtn" aria-label="Home" title="Home"><Icon name="home" size={22} /></NavLink>}
           </div>

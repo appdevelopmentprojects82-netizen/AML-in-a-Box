@@ -38,15 +38,12 @@ export function MasterCountryRiskPage() {
 
   return (
     <>
-      <div className="head"><div><h1>Country risk</h1><div className="muted">The country-risk table, restricted currencies and sanctioned banks used by every firm's risk assessment. Configuration only.</div></div></div>
+      <div className="head"><div><h1>Country risk</h1></div></div>
       <ErrorNote error={error} />
       {msg && <div className="notice ok">{msg}</div>}
       {st && (
         <div className="card">
           <h2>Country-risk table</h2>
-          <div className="notice info"><b>Source: complead AML Country Risk Index (complead.ai), read automatically every 24 hours.</b> Each country has a score from 0 to 100 (100 = highest risk) that blends the Basel AML Index (40%), sanctions intensity (35%) and FATF status (25%). The bands are <b>Low 0 to 34</b>, <b>Medium 35 to 54</b>, <b>High 55 to 74</b> and <b>Critical 75 to 100</b>. This application rates Low, Medium or High, so Critical counts as High. The table holds <b>{st.entries}</b> countries from <b>{st.source ?? 'no source'}</b>{st.asOf ? ` (read on ${st.asOf})` : ''}.
-            {st.source && !/complead|Basel/i.test(st.source) && <> <b>The index has not been read yet</b>, so the table is only the FATF-based starting table: countries it does not list have no rating.</>}
-            If the page cannot be read, the ratings already held stay in use and the failure is shown in the history. The sanctioned-country rules of the risk assessment (Restricted, and the currency and bank rules) apply on top of these ratings. To use a feed of your own instead, set <code>COUNTRY_RISK_FEED_URL</code> to a CSV address (country, rating or score), or upload a file below.</div>
           <p className="small">Low {st.counts.LOW} · Medium {st.counts.MEDIUM} · High {st.counts.HIGH} · Feed: {st.feedConfigured ? <b>your own feed ({st.feedUrl})</b> : <b>complead.ai (automatic)</b>}
             {st.lastCheck && <> · Last check {fmt(st.lastCheck.at)}: {st.lastCheck.outcome} — {st.lastCheck.message}</>}</p>
           <div className="grid2">

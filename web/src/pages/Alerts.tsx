@@ -37,7 +37,7 @@ export function AlertsPage() {
     setError(null); setRan('');
     try { const r = await api('POST', '/firm/alerts/run-overnight', {}); setRan(`${r.screened} customer name(s) screened. ${r.newPotentialMatches} new potential match(es) found.`); setTick((x) => x + 1); } catch (e) { setError(e); }
   };
-  const head = <div className="head"><div><h1>Alerts and Investigations</h1><div className="muted">The overnight screening checks every approved customer against the sanctions lists and the internal watchlist. A new potential match becomes an alert here. Your own work to do is in <Link to="/queue">My queue</Link>.</div></div></div>;
+  const head = <div className="head"><div><h1>Alerts and Investigations</h1></div></div>;
   if (!enabled) return <>{head}<div className="notice info">This module is not enabled for your firm.</div></>;
   return (
     <>

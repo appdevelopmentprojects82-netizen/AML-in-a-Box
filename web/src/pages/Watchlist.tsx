@@ -18,7 +18,7 @@ export function WatchlistPage() {
   const load = useCallback(() => { if (enabled) api('GET', `/firm/watchlist?q=${encodeURIComponent(q)}`).then(setD).catch(setError); }, [enabled, q]);
   useEffect(() => { load(); }, [load]);
 
-  const head = <div className="head"><div><h1>Internal Watchlist</h1><div className="muted">The firm's own list of restricted and prohibited names. Every screening also searches this list, and a match is shown with the reason.</div></div></div>;
+  const head = <div className="head"><div><h1>Internal Watchlist</h1></div></div>;
   if (!enabled) return <>{head}<div className="notice info">This module is not enabled for your firm.</div></>;
 
   const add = async (e: FormEvent) => {
@@ -54,8 +54,6 @@ export function WatchlistPage() {
       {d?.canAdd && (
         <form className="card" onSubmit={add}>
           <h2>Add a name to the watchlist</h2>
-          <p className="muted small">A new entry goes to a checker for approval, and it appears in the checker's My queue. It is only searched by screenings once it is approved.</p>
-          <p className="muted small">Only the name, the restriction and the reason are required. The other details help the screening tell people with the same name apart. The passport number box is also used for a company registration number.</p>
           <div className="grid3">
             <label className="f">Name <span className="req">*</span><input type="text" value={form.name} maxLength={200} required onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
             <label className="f">Restriction <span className="req">*</span>

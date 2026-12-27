@@ -59,7 +59,6 @@ function QuickRiskCheck() {
   return (
     <div className="card">
       <h2>Quick risk check</h2>
-      <p className="muted small">Fill in the few answers that drive the rating and see the result straight away. No customer is created, no screening is run and nothing is saved. Press Create CDD afterwards to start the full onboarding with these answers.</p>
       <ErrorNote error={error} />
       <form onSubmit={run}>
         <div className="grid3">
@@ -153,7 +152,7 @@ export function RiskPage() {
   }, [enabled, filter]);
   useEffect(() => { load(); }, [load]);
 
-  const head = <div className="head"><div><h1>Risk Assessment</h1><div className="muted">Risk rating of each customer from its approved CDD answers, the country lists and the sanctions-screening result.</div></div></div>;
+  const head = <div className="head"><div><h1>Risk Assessment</h1></div></div>;
   if (!enabled) return <>{head}<div className="notice info">This module is not enabled for your firm.</div></>;
   if (!sum) return <>{head}<ErrorNote error={error} /></>;
   const c = sum.counts;
@@ -162,7 +161,6 @@ export function RiskPage() {
     <>
       {head}
       {sum.canAssess && <QuickRiskCheck />}
-      <div className="notice info">{SECTION_NOTE}</div>
       <ErrorNote error={error} />
       <div className="tiles" style={{ gridTemplateColumns: 'repeat(5, 1fr)' }}>
         {['LOW', 'MEDIUM', 'HIGH', 'RESTRICTED', 'INCOMPLETE'].map((k) => (

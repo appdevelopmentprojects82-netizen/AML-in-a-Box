@@ -50,7 +50,7 @@ export function DocReaderPage() {
   const [done, setDone] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   useEffect(() => { if (enabled) api('GET', '/firm/doc-reader/status').then(setStatus).catch(setError); }, [enabled]);
-  const head = <div className="head"><div><h1>Document Reader</h1><div className="muted">Upload passports, IDs, trade licences and ownership documents. The details are read into editable fields; you check them and make a PDF. Nothing is saved.</div></div></div>;
+  const head = <div className="head"><div><h1>Document Reader</h1></div></div>;
   if (!enabled) return <>{head}<div className="notice info">This module is not enabled for your firm.</div></>;
 
   const read = async (e: FormEvent) => {

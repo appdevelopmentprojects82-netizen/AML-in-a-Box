@@ -210,7 +210,7 @@ export function SanctionsPage() {
   }, [enabled, filter]);
   useEffect(() => { load(); }, [load]);
 
-  const head = <div className="head"><div><h1>Quick Screen</h1><div className="muted">Type a name, run the screening, and read the result below. Lists: UN, UAE, OFAC, EU and UK, plus public adverse media. A reviewer records the final true or false match.</div></div></div>;
+  const head = <div className="head"><div><h1>Quick Screen</h1></div></div>;
   if (!enabled) return <>{head}<div className="notice info">This module is not enabled for your firm.</div></>;
   if (!st) return <>{head}<ErrorNote error={error} /></>;
 
@@ -345,12 +345,11 @@ export function MasterSanctionsPage() {
   };
   return (
     <>
-      <div className="head"><div><h1>Sanctions lists</h1><div className="muted">Official lists are shared by all firms. This screen shows configuration and status only, never a firm's screenings.</div></div></div>
+      <div className="head"><div><h1>Sanctions lists</h1></div></div>
       <ErrorNote error={error} />
       {msg && <div className="notice ok">{msg}</div>}
       {d && <ListStatus lists={d.lists} jobs={d.jobs} />}
-      <div className="card"><div className="row"><button className="primary" onClick={refresh} disabled={busy}>{busy ? 'Checking…' : 'Check the lists now'}</button></div>
-        <p className="muted small" style={{ marginBottom: 0 }}>While it is running, the application checks the UN, UAE EOCN, OFAC, EU and UK sources every hour by itself and stores a new version of a list only when its content changed.</p></div>
+      <div className="card"><div className="row"><button className="primary" onClick={refresh} disabled={busy}>{busy ? 'Checking…' : 'Check the lists now'}</button></div></div>
       {d && (
         <div className="card">
           <h2>Recent list checks</h2>

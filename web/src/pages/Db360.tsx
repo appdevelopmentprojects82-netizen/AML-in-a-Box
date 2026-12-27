@@ -20,7 +20,7 @@ export function Db360Page() {
   const [busy, setBusy] = useState(false);
   const [list, setList] = useState<{ total: number; items: any[] } | null>(null);
   useEffect(() => { if (enabled && !profile) api('GET', '/firm/db360/customers').then(setList).catch(setError); }, [enabled, profile]);
-  const head = <div className="head"><div><h1>360 Customer View</h1><div className="muted">Every onboarded customer, A to Z. Search by name, passport number, national ID (without dashes), phone number, e-mail address or customer number, or click a name to see everything held about the customer and their documents.</div></div></div>;
+  const head = <div className="head"><div><h1>360 Customer View</h1></div></div>;
   if (!enabled) return <>{head}<div className="notice info">This module is not enabled for your firm.</div></>;
 
   const search = async (e: FormEvent) => {
